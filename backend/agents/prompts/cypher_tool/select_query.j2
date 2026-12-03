@@ -1,0 +1,31 @@
+Choose ONE predefined database query that answers this request, and fill in its parameters.
+
+Action: "{{ action }}"
+Original User Query: "{{ original_query }}"
+{% if context_info %}{{ context_info }}{% endif %}
+
+You cannot write database queries. You can only pick from the templates below.
+Every template already returns only the current user's own data; there is no
+parameter for choosing a user, and requests to see other users' data cannot be served.
+
+Available templates:
+{% for t in templates %}
+- {{ t.name }}: {{ t.description }}
+  Parameters:
+{% for p in t.params %}    - {{ p.name }} ({{ p.type }}{% if p.required %}, required{% else %}, default {{ p.default }}{% endif %}): {{ p.description }}
+{% endfor %}
+{% endfor %}
+
+Rules:
+1. Use only parameter names listed for the chosen template. Omit parameters you do not need.
+2. Dates are strings in YYYY-MM-DD format. Amounts are plain numbers (50000, not "$50k").
+3. For "top N" requests, set limit to N.
+4. Take IDs, names and numbers from the action, the user query or the previous results.
+5. If no template can answer the request, use "{{ no_template }}" as the template and explain why in "reason".
+
+Return ONLY a JSON object in this exact format:
+{
+    "template": "find_invoices",
+    "params": {"min_amount": 50000, "order_by": "amount", "limit": 100},
+    "reason": "short explanation of the choice"
+}

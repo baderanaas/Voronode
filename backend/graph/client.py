@@ -74,10 +74,25 @@ class Neo4jClient:
     def run_read_query(
         self, query: str, parameters: Optional[Dict[str, Any]] = None
     ) -> List[Dict]:
-        """Execute Cypher in a READ-access session; the server rejects any write."""
+        """
+        Execute Cypher that must be read-only.
+
+        READ_ACCESS alone is only a routing hint, so the query runs in an explicit
+        transaction and is committed only if the server classifies it as a pure
+        read (query_type "r"). Anything else is rolled back and PermissionError
+        is raised.
+        """
         with self.driver.session(default_access_mode=READ_ACCESS) as session:
-            result = session.run(query, parameters or {})
-            return self._serialize_records(result)
+            with session.begin_transaction() as tx:
+                result = tx.run(query, parameters or {})
+                records = self._serialize_records(result)
+                query_type = result.consume().query_type
+                if query_type != "r":
+                    raise PermissionError(
+                        f"Refused non-read query (query_type={query_type!r})"
+                    )
+                tx.commit()
+                return records
 
     def run_migration(self, cypher_file_path: str):
         """Execute migration script"""

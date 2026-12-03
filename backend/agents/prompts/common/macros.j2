@@ -3,7 +3,12 @@
 {# Macro: Format tool list #}
 {% macro tool_list() %}
 Available Tools:
-- CypherQueryTool: Query Neo4j graph database
+- CypherQueryTool: Query the user's invoices, contracts, budgets, line items, contractors and projects
+  * Describe the data needed in plain language; do NOT write Cypher
+  * Supports: invoice lists (filter by amount, date, status, contractor, project, contract, overdue),
+    invoice details, totals grouped by contractor/project/contract/month/status,
+    contract billing status, budget overview and budget lines (variance, utilization),
+    line items, spend by cost code, contractor and project summaries, overall portfolio totals
 - VectorSearchTool: Semantic search across documents
 - CalculatorTool: Financial calculations (sum, avg, variance, percentiles)
 - GraphExplorerTool: Explore relationships in graph

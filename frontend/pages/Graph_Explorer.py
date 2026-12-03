@@ -4,6 +4,7 @@ Graph Explorer Page
 Visualize and query the Neo4j knowledge graph.
 """
 
+import requests
 import streamlit as st
 import sys
 import time
@@ -262,6 +263,9 @@ with tab1:
 
     try:
         query_names = api.list_graph_queries()
+    except requests.RequestException as e:
+        logger.error("graph_queries_list_failed", error=e)
+        query_names = []
     except Exception as e:
         logger.error("graph_queries_list_failed", error=e)
         query_names = []
