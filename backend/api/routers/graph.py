@@ -73,54 +73,77 @@ async def get_graph_stats(current_user: dict = Depends(get_current_user)):
         return cached
 
     logger.debug("graph_stats_requested", user_id=user_id)
+    neo4j_client = None
     try:
         neo4j_client = Neo4jClient()
+        params = {"user_id": user_id}
 
-        # Count user-scoped nodes per label
-        node_results = neo4j_client.run_query(
+        node_results = neo4j_client.run_read_query(
             """
             MATCH (n)
             WHERE (n:Invoice OR n:Contract OR n:Budget OR n:BudgetLine)
               AND n.user_id = $user_id
             RETURN labels(n)[0] AS label, count(*) AS count
             """,
-            parameters={"user_id": user_id},
+            parameters=params,
         )
 
-        # Count nodes not requiring isolation (Contractor, Project, LineItem)
-        unscoped_results = neo4j_client.run_query(
+        shared_results = neo4j_client.run_read_query(
             """
-            MATCH (n)
-            WHERE n:Contractor OR n:Project OR n:LineItem
-            RETURN labels(n)[0] AS label, count(*) AS count
-            """
-        )
-
-        # Count relationships touching the user's Invoice nodes
-        rel_results = neo4j_client.run_query(
-            """
-            MATCH (i:Invoice)-[r]-()
-            WHERE i.user_id = $user_id
-            RETURN count(r) AS count
+            CALL {
+                MATCH (c:Contractor)
+                WHERE EXISTS { (c)-[:ISSUED]->(i:Invoice) WHERE i.user_id = $user_id }
+                   OR EXISTS { (c)-[:HAS_CONTRACT]->(ct:Contract) WHERE ct.user_id = $user_id }
+                RETURN count(c) AS contractor_count
+            }
+            CALL {
+                MATCH (p:Project)
+                WHERE EXISTS { (ct:Contract)-[:FOR_PROJECT]->(p) WHERE ct.user_id = $user_id }
+                   OR EXISTS { (p)-[:HAS_BUDGET]->(b:Budget) WHERE b.user_id = $user_id }
+                RETURN count(p) AS project_count
+            }
+            CALL {
+                MATCH (i:Invoice)-[:CONTAINS_ITEM]->(li:LineItem)
+                WHERE i.user_id = $user_id
+                RETURN count(DISTINCT li) AS line_item_count
+            }
+            RETURN contractor_count, project_count, line_item_count
             """,
-            parameters={"user_id": user_id},
+            parameters=params,
         )
 
-        all_results = node_results + unscoped_results
+        rel_results = neo4j_client.run_read_query(
+            """
+            MATCH (n)-[r]-()
+            WHERE (n:Invoice OR n:Contract OR n:Budget OR n:BudgetLine)
+              AND n.user_id = $user_id
+            RETURN count(DISTINCT r) AS count
+            """,
+            parameters=params,
+        )
+
+        shared = shared_results[0] if shared_results else {}
         stats = {
-            "total_nodes": sum(r["count"] for r in node_results),
             "total_relationships": rel_results[0]["count"] if rel_results else 0,
         }
-        for result in all_results:
+        for result in node_results:
             label = result["label"]
             if label:
                 stats[f"{label.lower()}_count"] = result["count"]
+        for key in ("contractor_count", "line_item_count", "project_count"):
+            stats[key] = shared.get(key, 0)
+        stats["total_nodes"] = sum(
+            v for k, v in stats.items() if k.endswith("_count")
+        )
 
         _stats_cache.set(user_id, stats)
         return stats
     except Exception as e:
         logger.error("graph_stats_failed", error=str(e))
-        raise HTTPException(status_code=500, detail=f"Failed to get graph stats: {e}")
+        raise HTTPException(status_code=500, detail="Failed to get graph stats")
+    finally:
+        if neo4j_client is not None:
+            neo4j_client.close()
 
 
 @router.get("/queries")

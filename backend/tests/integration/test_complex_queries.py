@@ -94,6 +94,7 @@ def run_query(query_info: dict, graph):
     try:
         initial_state = {
             "user_query": query_info['query'],
+            "user_id": "integration-test-user",
             "conversation_history": [],
             "retry_count": 0,
         }

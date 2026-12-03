@@ -99,3 +99,39 @@ def test_query_failure_hides_internal_error(client, neo4j):
     assert response.status_code == 500
     assert "secret-host" not in response.text
     neo4j.close.assert_called_once()
+
+
+def test_stats_are_scoped_read_only_and_close_client(client, neo4j):
+    graph._stats_cache.invalidate("user-a")
+    neo4j.run_read_query.side_effect = [
+        [{"label": "Invoice", "count": 3}],
+        [{"contractor_count": 2, "line_item_count": 5, "project_count": 1}],
+        [{"count": 9}],
+    ]
+
+    response = client.get("/api/graph/stats")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["invoice_count"] == 3
+    assert body["line_item_count"] == 5
+    assert body["total_nodes"] == 11
+    assert body["total_relationships"] == 9
+    shared_cypher = neo4j.run_read_query.call_args_list[1].args[0]
+    assert "HAS_CONTRACT" in shared_cypher and "HAS_BUDGET" in shared_cypher
+    for call in neo4j.run_read_query.call_args_list:
+        assert "$user_id" in call.args[0]
+        assert call.kwargs["parameters"] == {"user_id": "user-a"}
+    neo4j.run_query.assert_not_called()
+    neo4j.close.assert_called_once()
+
+
+def test_stats_failure_hides_internal_error(client, neo4j):
+    graph._stats_cache.invalidate("user-a")
+    neo4j.run_read_query.side_effect = RuntimeError("bolt://secret-host")
+
+    response = client.get("/api/graph/stats")
+
+    assert response.status_code == 500
+    assert "secret-host" not in response.text
+    neo4j.close.assert_called_once()

@@ -20,7 +20,8 @@ from backend.agents.executor_agent import ExecutorAgent
 def executor_agent():
     """Create ExecutorAgent with mocked tools."""
     # Create ExecutorAgent and manually override its tools
-    agent = ExecutorAgent()
+    with patch.object(ExecutorAgent, "_initialize_tools"):
+        agent = ExecutorAgent()
 
     # Create mock tools
     mock_cypher = Mock()
@@ -56,7 +57,7 @@ class TestExecuteOneWay:
             "status": "success",
         }
 
-        result = executor_agent.execute_one_way(plan, user_query="Show me invoices over $50k")
+        result = executor_agent.execute_one_way(plan, user_query="Show me invoices over $50k", user_id="test-user")
 
         assert len(result["results"]) == 1
         assert result["results"][0]["tool"] == "CypherQueryTool"
@@ -90,7 +91,7 @@ class TestExecuteOneWay:
             "status": "success",
         }
 
-        result = executor_agent.execute_one_way(plan, user_query="Calculate total invoice amount")
+        result = executor_agent.execute_one_way(plan, user_query="Calculate total invoice amount", user_id="test-user")
 
         assert len(result["results"]) == 2
         assert result["results"][0]["tool"] == "CypherQueryTool"
@@ -111,7 +112,7 @@ class TestExecuteOneWay:
         # Mock tool to raise exception
         executor_agent.tools["CypherQueryTool"].run.side_effect = Exception("Connection error")
 
-        result = executor_agent.execute_one_way(plan, user_query="Get data")
+        result = executor_agent.execute_one_way(plan, user_query="Get data", user_id="test-user")
 
         assert len(result["results"]) == 1
         assert result["results"][0]["status"] == "failed"
@@ -130,7 +131,7 @@ class TestExecuteOneWay:
             ]
         }
 
-        result = executor_agent.execute_one_way(plan, user_query="Test")
+        result = executor_agent.execute_one_way(plan, user_query="Test", user_id="test-user")
 
         assert len(result["results"]) == 1
         assert result["results"][0]["status"] == "failed"
@@ -152,7 +153,7 @@ class TestExecuteOneWay:
         }
         executor_agent.tools["CalculatorTool"].run.side_effect = Exception("Math error")
 
-        result = executor_agent.execute_one_way(plan, user_query="Get and calculate data")
+        result = executor_agent.execute_one_way(plan, user_query="Get and calculate data", user_id="test-user")
 
         assert len(result["results"]) == 2
         assert result["results"][0]["status"] == "success"
@@ -171,7 +172,7 @@ class TestExecuteOneWay:
             "status": "success",
         }
 
-        result = executor_agent.execute_one_way(plan, user_query="What's today's date?")
+        result = executor_agent.execute_one_way(plan, user_query="What's today's date?", user_id="test-user")
 
         assert "execution_time" in result["metadata"]
         assert result["metadata"]["execution_time"] >= 0
@@ -196,7 +197,8 @@ class TestExecuteReactStep:
         result = executor_agent.execute_react_step(
             step=step,
             user_query="Which contractor has highest variance on most expensive project?",
-            previous_results=[]
+            previous_results=[],
+            user_id="test-user",
         )
 
         # execute_react_step returns a single result dict (not wrapped in "results" array)
@@ -229,7 +231,8 @@ class TestExecuteReactStep:
         result = executor_agent.execute_react_step(
             step=step,
             user_query="Find contractors",
-            previous_results=previous_results
+            previous_results=previous_results,
+            user_id="test-user",
         )
 
         # execute_react_step returns a single result dict
@@ -253,7 +256,8 @@ class TestExecuteReactStep:
         result = executor_agent.execute_react_step(
             step=step,
             user_query="Calculate variance",
-            previous_results=[]
+            previous_results=[],
+            user_id="test-user",
         )
 
         # execute_react_step returns a single result dict
@@ -288,7 +292,7 @@ class TestToolInitialization:
         }
 
         # Should not raise exception
-        result = executor_agent.execute_one_way(plan, user_query="Test")
+        result = executor_agent.execute_one_way(plan, user_query="Test", user_id="test-user")
 
         assert result["results"][0]["status"] == "failed"
 
@@ -302,7 +306,7 @@ class TestMetadataTracking:
 
         executor_agent.tools["DateTimeTool"].run.return_value = {"status": "success"}
 
-        result = executor_agent.execute_one_way(plan, user_query="Test")
+        result = executor_agent.execute_one_way(plan, user_query="Test", user_id="test-user")
 
         assert "execution_time" in result["metadata"]
         assert isinstance(result["metadata"]["execution_time"], (int, float))
@@ -320,7 +324,7 @@ class TestMetadataTracking:
         executor_agent.tools["CypherQueryTool"].run.return_value = {"status": "success"}
         executor_agent.tools["CalculatorTool"].run.return_value = {"status": "success"}
 
-        result = executor_agent.execute_one_way(plan, user_query="Test")
+        result = executor_agent.execute_one_way(plan, user_query="Test", user_id="test-user")
 
         assert "tools_used" in result["metadata"]
         assert "CypherQueryTool" in result["metadata"]["tools_used"]
@@ -333,7 +337,7 @@ class TestMetadataTracking:
 
         executor_agent.tools["CypherQueryTool"].run.side_effect = Exception("Error")
 
-        result = executor_agent.execute_one_way(plan, user_query="Test")
+        result = executor_agent.execute_one_way(plan, user_query="Test", user_id="test-user")
 
         # Failed tool should still be in tools_used
         assert "CypherQueryTool" in result["metadata"]["tools_used"]

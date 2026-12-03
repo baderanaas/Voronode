@@ -133,7 +133,8 @@ class ExecutorAgent:
         user_query: str,
         action: str,
         context: Optional[Dict[str, Any]] = None,
-        user_id: str = "default_user",
+        *,
+        user_id: str,
     ) -> Dict[str, Any]:
         """
         Execute tool with circuit breaker and timeout protection.
@@ -268,7 +269,7 @@ class ExecutorAgent:
                 f"Please try rephrasing your question or contact support if this persists."
             )
 
-    def execute_one_way(self, plan: Dict[str, Any], user_query: str, user_id: str = "default_user") -> Dict[str, Any]:
+    def execute_one_way(self, plan: Dict[str, Any], user_query: str, *, user_id: str) -> Dict[str, Any]:
         """
         Execute all steps sequentially (one-way mode).
 
@@ -379,7 +380,8 @@ class ExecutorAgent:
         step: Dict[str, Any],
         user_query: str,
         previous_results: List[Dict[str, Any]],
-        user_id: str = "default_user",
+        *,
+        user_id: str,
     ) -> Dict[str, Any]:
         """
         Execute single step in ReAct mode.

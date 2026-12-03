@@ -263,13 +263,14 @@ with tab1:
 
     try:
         query_names = api.list_graph_queries()
-    except requests.RequestException as e:
-        logger.error("graph_queries_list_failed", error=e)
-        query_names = []
     except Exception as e:
-        logger.error("graph_queries_list_failed", error=e)
+        logger.error("graph_queries_list_failed", error=str(e))
         query_names = []
-        st.error("Could not load the query list.")
+        if not isinstance(
+            e,
+            (requests.ConnectionError, requests.Timeout, requests.HTTPError),
+        ):
+            st.error("Could not load the query list.")
 
     selected_query = st.selectbox("Select Query", query_names)
 

@@ -29,6 +29,7 @@ def run_query(query: str, thread_id: str = "test"):
     # Initial state
     initial_state = {
         "user_query": query,
+        "user_id": "integration-test-user",
         "conversation_history": [],
         "retry_count": 0,
     }

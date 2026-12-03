@@ -20,6 +20,14 @@ from backend.agents.responder_agent import ResponderAgent
 logger = get_logger(__name__)
 
 
+def _require_user_id(state: ConversationState) -> str:
+    """Return the authenticated user_id from state; never fall back to a shared default."""
+    user_id = state.get("user_id")
+    if not user_id:
+        raise ValueError("ConversationState is missing user_id")
+    return user_id
+
+
 # ===== Agent Node Implementations =====
 
 
@@ -107,7 +115,7 @@ def executor_node(state: ConversationState) -> ConversationState:
 
     logger.debug("executor_node_executing", mode=execution_mode)
 
-    user_id = state.get("user_id", "default_user")
+    user_id = _require_user_id(state)
 
     if execution_mode == "one_way":
         # Execute all steps at once
@@ -190,7 +198,7 @@ def upload_agent_node(state: ConversationState) -> ConversationState:
     results = upload_agent.execute(
         plan=plan,
         user_query=state["user_query"],
-        user_id=state.get("user_id", "default_user"),
+        user_id=_require_user_id(state),
     )
 
     state["execution_results"] = results
