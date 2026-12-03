@@ -1,0 +1,86 @@
+"""Unit tests for the named-query graph endpoint."""
+
+from unittest.mock import Mock, patch
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from backend.api.routers import graph
+from backend.auth.dependencies import get_current_user
+
+
+@pytest.fixture
+def client():
+    app = FastAPI()
+    app.include_router(graph.router, prefix="/api")
+    app.dependency_overrides[get_current_user] = lambda: {
+        "id": "user-a",
+        "username": "alice",
+    }
+    return TestClient(app)
+
+
+@pytest.fixture
+def neo4j():
+    instance = Mock()
+    instance.run_read_query.return_value = [{"i": {"id": "inv-1"}}]
+    with patch.object(graph, "Neo4jClient", return_value=instance):
+        yield instance
+
+
+def test_list_queries_returns_named_queries(client):
+    response = client.get("/api/graph/queries")
+
+    assert response.status_code == 200
+    assert response.json()["queries"] == list(graph.NAMED_QUERIES)
+
+
+def test_named_query_runs_read_only_with_caller_user_id(client, neo4j):
+    response = client.post(
+        "/api/graph/query", json={"name": "Invoices and Line Items"}
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"records": [{"i": {"id": "inv-1"}}], "count": 1}
+    neo4j.run_read_query.assert_called_once_with(
+        graph.NAMED_QUERIES["Invoices and Line Items"],
+        parameters={"user_id": "user-a"},
+    )
+    neo4j.run_query.assert_not_called()
+    neo4j.close.assert_called_once()
+
+
+def test_unknown_query_name_returns_404(client, neo4j):
+    response = client.post("/api/graph/query", json={"name": "MATCH (n) DETACH DELETE n"})
+
+    assert response.status_code == 404
+    neo4j.run_read_query.assert_not_called()
+
+
+def test_raw_cypher_body_is_rejected(client, neo4j):
+    response = client.post(
+        "/api/graph/query", json={"query": "MATCH (n) DETACH DELETE n"}
+    )
+
+    assert response.status_code == 422
+    neo4j.run_read_query.assert_not_called()
+
+
+@pytest.mark.parametrize("name", list(graph.NAMED_QUERIES))
+def test_every_named_query_is_scoped_to_user(name):
+    cypher = graph.NAMED_QUERIES[name]
+
+    assert "i.user_id = $user_id" in cypher
+    for keyword in ("CREATE", "MERGE", "DELETE", "SET ", "REMOVE", "LOAD CSV", "CALL"):
+        assert keyword not in cypher.upper()
+
+
+def test_query_failure_hides_internal_error(client, neo4j):
+    neo4j.run_read_query.side_effect = RuntimeError("bolt://secret-host refused")
+
+    response = client.post("/api/graph/query", json={"name": "Invoices and Line Items"})
+
+    assert response.status_code == 500
+    assert "secret-host" not in response.text
+    neo4j.close.assert_called_once()

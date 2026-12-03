@@ -98,12 +98,14 @@ class APIClient:
         return response.json()
 
     # Graph Queries
-    @st.cache_data(ttl=300)
-    def query_graph(_self, cypher_query: str) -> Dict[str, Any]:
-        """Execute custom Cypher query on Neo4j."""
-        response = _self._request(
-            "POST", "/api/graph/query", json={"query": cypher_query}
-        )
+    def list_graph_queries(self) -> List[str]:
+        """Names of the server-defined graph queries."""
+        response = self._request("GET", "/api/graph/queries")
+        return response.json().get("queries", [])
+
+    def query_graph(self, name: str) -> Dict[str, Any]:
+        """Run a server-defined graph query by name."""
+        response = self._request("POST", "/api/graph/query", json={"name": name})
         return response.json()
 
     def get_graph_stats(self) -> Dict[str, Any]:

@@ -1,4 +1,4 @@
-from neo4j import GraphDatabase
+from neo4j import READ_ACCESS, GraphDatabase
 from neo4j.graph import Node, Relationship
 from typing import List, Dict, Any, Optional
 from backend.core.config import settings
@@ -54,19 +54,30 @@ class Neo4jClient:
         else:
             return value
 
+    def _serialize_records(self, result) -> List[Dict]:
+        records = []
+        for record in result:
+            # Serialize each value in the record
+            serialized_record = {}
+            for key in record.keys():
+                value = record[key]
+                serialized_record[key] = self._serialize_neo4j_value(value)
+            records.append(serialized_record)
+        return records
+
     def run_query(self, query: str, parameters: Optional[Dict[str, Any]] = None) -> List[Dict]:
         """Execute Cypher query and return results with Neo4j objects serialized."""
         with self.driver.session() as session:
             result = session.run(query, parameters or {})
-            records = []
-            for record in result:
-                # Serialize each value in the record
-                serialized_record = {}
-                for key in record.keys():
-                    value = record[key]
-                    serialized_record[key] = self._serialize_neo4j_value(value)
-                records.append(serialized_record)
-            return records
+            return self._serialize_records(result)
+
+    def run_read_query(
+        self, query: str, parameters: Optional[Dict[str, Any]] = None
+    ) -> List[Dict]:
+        """Execute Cypher in a READ-access session; the server rejects any write."""
+        with self.driver.session(default_access_mode=READ_ACCESS) as session:
+            result = session.run(query, parameters or {})
+            return self._serialize_records(result)
 
     def run_migration(self, cypher_file_path: str):
         """Execute migration script"""

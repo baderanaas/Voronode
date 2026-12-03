@@ -1,8 +1,8 @@
 """Graph database query endpoints."""
 
-import re
 from backend.core.logging import get_logger
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
 
 from backend.auth.dependencies import get_current_user
 from backend.core.cache import TTLCache
@@ -13,51 +13,50 @@ router = APIRouter(prefix="/graph", tags=["graph"])
 _stats_cache = TTLCache(ttl=60)
 logger = get_logger(__name__)
 
-# Labels whose nodes carry a user_id property (mirrors CypherQueryTool)
-_USER_SCOPED_LABELS = {"Invoice", "Contract", "Budget", "BudgetLine"}
+_OWNED = "({v}.user_id IS NULL OR {v}.user_id = $user_id)"
+
+NAMED_QUERIES: dict[str, str] = {
+    "All Invoices with Contracts": """
+        MATCH (i:Invoice)-[r:BILLED_AGAINST]->(c:Contract)
+        WHERE i.user_id = $user_id AND c.user_id = $user_id
+        RETURN i, r, c
+        LIMIT 50
+    """,
+    "Invoices and Line Items": """
+        MATCH (i:Invoice)-[r:CONTAINS_ITEM]->(li:LineItem)
+        WHERE i.user_id = $user_id
+        RETURN i, r, li
+        LIMIT 50
+    """,
+    "Full Invoice Relationships": f"""
+        MATCH (i:Invoice)-[r]->(n)
+        WHERE i.user_id = $user_id AND {_OWNED.format(v="n")}
+        RETURN i, r, n
+        LIMIT 100
+    """,
+    "Project with all Invoices": """
+        MATCH (p:Project)<-[r:FOR_PROJECT]-(i:Invoice)
+        WHERE i.user_id = $user_id
+        RETURN p, r, i
+        LIMIT 50
+    """,
+    "High-Value Invoices (>$50k)": f"""
+        MATCH (i:Invoice)-[r]->(n)
+        WHERE i.user_id = $user_id AND i.amount > 50000 AND {_OWNED.format(v="n")}
+        RETURN i, r, n
+        LIMIT 50
+    """,
+    "Contractors and Invoices": """
+        MATCH (c:Contractor)-[r:ISSUED]->(i:Invoice)
+        WHERE i.user_id = $user_id
+        RETURN c, r, i
+        LIMIT 50
+    """,
+}
 
 
-def _inject_user_filter(cypher: str, user_id: str) -> tuple[str, dict]:
-    """
-    Inject a parameterised user_id WHERE clause into a Cypher query so that
-    the graph query endpoint always operates within the caller's data scope.
-
-    Mirrors the logic in CypherQueryTool._inject_user_filter.
-    """
-    params: dict = {}
-
-    aliases = {
-        m.group(1)
-        for m in re.finditer(r"\((\w+):(\w+)", cypher)
-        if m.group(2) in _USER_SCOPED_LABELS
-    }
-
-    if not aliases:
-        return cypher, params
-
-    params["_user_id"] = user_id
-    conditions = " AND ".join(f"{a}.user_id = $_user_id" for a in sorted(aliases))
-
-    first_with = re.search(r"\bWITH\b", cypher, re.IGNORECASE)
-    boundary = first_with.start() if first_with else len(cypher)
-
-    where_m = re.search(r"\bWHERE\b", cypher, re.IGNORECASE)
-    if where_m and where_m.start() < boundary:
-        pos = where_m.end()
-        cypher = cypher[:pos] + f" {conditions} AND" + cypher[pos:]
-    else:
-        if first_with:
-            pos = boundary
-        else:
-            pos = len(cypher)
-            for keyword in ("RETURN", "ORDER", "LIMIT"):
-                kw_m = re.search(rf"\b{keyword}\b", cypher, re.IGNORECASE)
-                if kw_m:
-                    pos = kw_m.start()
-                    break
-        cypher = cypher[:pos] + f"WHERE {conditions} " + cypher[pos:]
-
-    return cypher, params
+class NamedQueryRequest(BaseModel):
+    name: str
 
 
 @router.get("/stats")
@@ -121,28 +120,37 @@ async def get_graph_stats(current_user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=500, detail=f"Failed to get graph stats: {e}")
 
 
-@router.post("/query")
-async def query_graph(query: dict, current_user: dict = Depends(get_current_user)):
-    """
-    Execute a Cypher query on Neo4j.
+@router.get("/queries")
+async def list_named_queries(_: dict = Depends(get_current_user)):
+    """List the names of the queries POST /graph/query accepts."""
+    return {"queries": list(NAMED_QUERIES)}
 
-    User_id filtering is injected automatically for user-scoped node labels
-    (Invoice, Contract, Budget, BudgetLine) so results are always isolated
-    to the caller's data.
+
+@router.post("/query")
+async def query_graph(
+    body: NamedQueryRequest, current_user: dict = Depends(get_current_user)
+):
     """
-    cypher_query = query.get("query")
-    if not cypher_query:
-        raise HTTPException(status_code=400, detail="Missing 'query' in request body")
+    Run one of the server-defined NAMED_QUERIES for the current user.
+
+    Raw Cypher is not accepted. Queries run in a read-only session.
+    """
+    cypher_query = NAMED_QUERIES.get(body.name)
+    if cypher_query is None:
+        raise HTTPException(status_code=404, detail="Unknown query name")
 
     user_id = current_user["id"]
-    logger.debug("graph_query_requested", query=cypher_query[:100], user_id=user_id)
+    logger.debug("graph_query_requested", name=body.name, user_id=user_id)
 
+    neo4j_client = Neo4jClient()
     try:
-        cypher_query, params = _inject_user_filter(cypher_query, user_id)
-        neo4j_client = Neo4jClient()
-        results = neo4j_client.run_query(cypher_query, parameters=params)
+        results = neo4j_client.run_read_query(
+            cypher_query, parameters={"user_id": user_id}
+        )
         logger.debug("graph_query_executed", record_count=len(results))
         return {"records": results, "count": len(results)}
     except Exception as e:
-        logger.error("graph_query_failed", error=str(e))
-        raise HTTPException(status_code=500, detail=f"Query execution failed: {e}")
+        logger.error("graph_query_failed", name=body.name, error=str(e))
+        raise HTTPException(status_code=500, detail="Query execution failed")
+    finally:
+        neo4j_client.close()

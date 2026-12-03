@@ -355,7 +355,8 @@ Status: completed ✅
 
 | Method | Path | Description |
 |---|---|---|
-| POST | `/api/graph/query` | Execute Cypher (user_id isolated) |
+| GET | `/api/graph/queries` | List named graph queries |
+| POST | `/api/graph/query` | Run a named query by `{"name": ...}` (read-only, user_id scoped; raw Cypher not accepted) |
 | GET | `/api/graph/stats` | Node/relationship counts |
 
 ### Other
