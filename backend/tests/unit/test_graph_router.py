@@ -81,7 +81,9 @@ def test_scoped_aliases_and_neighbours_are_bound_to_user(name):
     import re
 
     cypher = graph.NAMED_QUERIES[name]
-    assert "IS NULL" not in cypher
+    assert "n.user_id IS NULL OR" not in cypher
+    if "(n)" in cypher:
+        assert "(n:Contractor OR n:Project OR n:LineItem) AND n.user_id IS NULL" in cypher
     for alias, label in re.findall(r"\((\w+):(\w+)", cypher):
         if label in {"Invoice", "Contract", "Budget", "BudgetLine"}:
             assert f"{alias}.user_id = $user_id" in cypher, (name, alias)

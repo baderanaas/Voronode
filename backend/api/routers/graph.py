@@ -13,7 +13,10 @@ router = APIRouter(prefix="/graph", tags=["graph"])
 _stats_cache = TTLCache(ttl=60)
 logger = get_logger(__name__)
 
-_OWNED = "({v}:Contractor OR {v}:Project OR {v}:LineItem OR {v}.user_id = $user_id)"
+_OWNED = (
+    "({v}.user_id = $user_id"
+    " OR (({v}:Contractor OR {v}:Project OR {v}:LineItem) AND {v}.user_id IS NULL))"
+)
 
 NAMED_QUERIES: dict[str, str] = {
     "All Invoices with Contracts": """
