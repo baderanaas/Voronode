@@ -76,6 +76,19 @@ def test_every_named_query_is_scoped_to_user(name):
         assert keyword not in cypher.upper()
 
 
+@pytest.mark.parametrize("name", list(graph.NAMED_QUERIES))
+def test_scoped_aliases_and_neighbours_are_bound_to_user(name):
+    import re
+
+    cypher = graph.NAMED_QUERIES[name]
+    assert "IS NULL" not in cypher
+    for alias, label in re.findall(r"\((\w+):(\w+)", cypher):
+        if label in {"Invoice", "Contract", "Budget", "BudgetLine"}:
+            assert f"{alias}.user_id = $user_id" in cypher, (name, alias)
+    for alias in re.findall(r"\((\w+)\)", cypher):
+        assert f"{alias}.user_id = $user_id" in cypher, (name, alias)
+
+
 def test_query_failure_hides_internal_error(client, neo4j):
     neo4j.run_read_query.side_effect = RuntimeError("bolt://secret-host refused")
 

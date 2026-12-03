@@ -98,9 +98,10 @@ class APIClient:
         return response.json()
 
     # Graph Queries
-    def list_graph_queries(self) -> List[str]:
-        """Names of the server-defined graph queries."""
-        response = self._request("GET", "/api/graph/queries")
+    @st.cache_data(ttl=300)
+    def list_graph_queries(_self) -> List[str]:
+        """Names of the server-defined graph queries (same for every user)."""
+        response = _self._request("GET", "/api/graph/queries")
         return response.json().get("queries", [])
 
     def query_graph(self, name: str) -> Dict[str, Any]:

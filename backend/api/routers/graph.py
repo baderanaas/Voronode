@@ -13,7 +13,7 @@ router = APIRouter(prefix="/graph", tags=["graph"])
 _stats_cache = TTLCache(ttl=60)
 logger = get_logger(__name__)
 
-_OWNED = "({v}.user_id IS NULL OR {v}.user_id = $user_id)"
+_OWNED = "({v}:Contractor OR {v}:Project OR {v}:LineItem OR {v}.user_id = $user_id)"
 
 NAMED_QUERIES: dict[str, str] = {
     "All Invoices with Contracts": """
@@ -35,9 +35,9 @@ NAMED_QUERIES: dict[str, str] = {
         LIMIT 100
     """,
     "Project with all Invoices": """
-        MATCH (p:Project)<-[r:FOR_PROJECT]-(i:Invoice)
-        WHERE i.user_id = $user_id
-        RETURN p, r, i
+        MATCH (i:Invoice)-[r1:BILLED_AGAINST]->(c:Contract)-[r2:FOR_PROJECT]->(p:Project)
+        WHERE i.user_id = $user_id AND c.user_id = $user_id
+        RETURN p, r2, c, r1, i
         LIMIT 50
     """,
     "High-Value Invoices (>$50k)": f"""
@@ -142,8 +142,9 @@ async def query_graph(
     user_id = current_user["id"]
     logger.debug("graph_query_requested", name=body.name, user_id=user_id)
 
-    neo4j_client = Neo4jClient()
+    neo4j_client = None
     try:
+        neo4j_client = Neo4jClient()
         results = neo4j_client.run_read_query(
             cypher_query, parameters={"user_id": user_id}
         )
@@ -153,4 +154,5 @@ async def query_graph(
         logger.error("graph_query_failed", name=body.name, error=str(e))
         raise HTTPException(status_code=500, detail="Query execution failed")
     finally:
-        neo4j_client.close()
+        if neo4j_client is not None:
+            neo4j_client.close()
