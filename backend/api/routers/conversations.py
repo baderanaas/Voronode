@@ -39,7 +39,7 @@ async def get_conversation(
     conv = store.get_conversation(conversation_id, user_id=current_user["id"])
     if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found")
-    raw_messages = store.get_all_messages(conversation_id)
+    raw_messages = store.get_all_messages(conversation_id, user_id=current_user["id"])
     messages = [MessageResponse(**m) for m in raw_messages]
     return ConversationWithMessagesResponse(**conv, messages=messages)
 

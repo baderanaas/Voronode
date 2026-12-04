@@ -70,18 +70,27 @@ class ConversationStore:
 
     # ── Message CRUD ─────────────────────────────────────────────────────────
 
-    def add_message(self, conversation_id: str, role: str, content: str) -> dict:
+    def add_message(self, conversation_id: str, role: str, content: str, user_id: str) -> dict | None:
+        """Append a message to a conversation owned by *user_id*.
+
+        Returns None (and writes nothing) when the conversation does not
+        exist or belongs to another user.
+        """
         msg_id = str(uuid.uuid4())
         now = _now()
         with get_pool().connection() as conn:
-            conn.execute(
+            cur = conn.execute(
                 "INSERT INTO messages (id, conversation_id, role, content, created_at) "
-                "VALUES (%s, %s, %s, %s, %s)",
-                (msg_id, conversation_id, role, content, now),
+                "SELECT %s, %s, %s, %s, %s WHERE EXISTS ("
+                "  SELECT 1 FROM conversations WHERE id = %s AND user_id = %s"
+                ")",
+                (msg_id, conversation_id, role, content, now, conversation_id, user_id),
             )
+            if cur.rowcount == 0:
+                return None
             conn.execute(
-                "UPDATE conversations SET updated_at = %s WHERE id = %s",
-                (now, conversation_id),
+                "UPDATE conversations SET updated_at = %s WHERE id = %s AND user_id = %s",
+                (now, conversation_id, user_id),
             )
         return {
             "id": msg_id,
@@ -91,24 +100,26 @@ class ConversationStore:
             "created_at": now.isoformat(),
         }
 
-    def get_recent_messages(self, conversation_id: str, limit: int) -> list[dict]:
+    def get_recent_messages(self, conversation_id: str, limit: int, user_id: str) -> list[dict]:
         """Return the last *limit* messages as {role, content} dicts."""
         with get_pool().connection() as conn:
             rows = conn.execute(
                 "SELECT role, content FROM ("
-                "  SELECT role, content, created_at FROM messages "
-                "  WHERE conversation_id = %s ORDER BY created_at DESC LIMIT %s"
+                "  SELECT m.role, m.content, m.created_at FROM messages m "
+                "  JOIN conversations c ON c.id = m.conversation_id AND c.user_id = %s "
+                "  WHERE m.conversation_id = %s ORDER BY m.created_at DESC LIMIT %s"
                 ") sub ORDER BY created_at ASC",
-                (conversation_id, limit),
+                (user_id, conversation_id, limit),
             ).fetchall()
         return [{"role": r["role"], "content": r["content"]} for r in rows]
 
-    def get_all_messages(self, conversation_id: str) -> list[dict]:
+    def get_all_messages(self, conversation_id: str, user_id: str) -> list[dict]:
         """Return all messages as {role, content, created_at} dicts."""
         with get_pool().connection() as conn:
             rows = conn.execute(
-                "SELECT role, content, created_at FROM messages "
-                "WHERE conversation_id = %s ORDER BY created_at ASC",
-                (conversation_id,),
+                "SELECT m.role, m.content, m.created_at FROM messages m "
+                "JOIN conversations c ON c.id = m.conversation_id AND c.user_id = %s "
+                "WHERE m.conversation_id = %s ORDER BY m.created_at ASC",
+                (user_id, conversation_id),
             ).fetchall()
         return [_serialize(r) for r in rows]

@@ -20,6 +20,14 @@ from backend.memory.mem0_client import Mem0Client
 router = APIRouter(tags=["chat"])
 logger = get_logger(__name__)
 
+
+def _require_owned_conversation(
+    store: ConversationStore, conversation_id: str, user_id: str
+) -> None:
+    """Raise 404 unless *conversation_id* is empty or owned by *user_id*."""
+    if conversation_id and not store.get_conversation(conversation_id, user_id=user_id):
+        raise HTTPException(status_code=404, detail="Conversation not found")
+
 # ── Non-streaming ──────────────────────────────────────────────────────────────
 
 
@@ -55,10 +63,11 @@ async def chat(
 
     # ── History + Mem0 context ────────────────────────────────────────────────
     _store = ConversationStore()
+    _require_owned_conversation(_store, conversation_id, user_id)
     _mem0 = Mem0Client()
     history = (
         _store.get_recent_messages(
-            conversation_id, limit=settings.conversation_window_size
+            conversation_id, limit=settings.conversation_window_size, user_id=user_id
         )
         if conversation_id
         else []
@@ -141,8 +150,8 @@ async def chat(
                 # Persist file-only upload as a clean conversation turn
                 if conversation_id and uploaded_filenames and upload_summary:
                     synthetic_user = f"[Attached: {', '.join(uploaded_filenames)}]"
-                    _store.add_message(conversation_id, "user", synthetic_user)
-                    _store.add_message(conversation_id, "assistant", upload_summary)
+                    _store.add_message(conversation_id, "user", synthetic_user, user_id=user_id)
+                    _store.add_message(conversation_id, "assistant", upload_summary, user_id=user_id)
                     conv = _store.get_conversation(conversation_id, user_id=user_id)
                     if conv and conv["title"] == "New conversation":
                         _store.update_title(conversation_id, uploaded_filenames[0][:60], user_id=user_id)
@@ -227,8 +236,8 @@ async def chat(
                 # File-only upload that triggered second-phase chat via prompt_intent.
                 # Save the upload interaction (not the internal chat response).
                 synthetic_user = f"[Attached: {', '.join(uploaded_filenames)}]"
-                _store.add_message(conversation_id, "user", synthetic_user)
-                _store.add_message(conversation_id, "assistant", upload_summary)
+                _store.add_message(conversation_id, "user", synthetic_user, user_id=user_id)
+                _store.add_message(conversation_id, "assistant", upload_summary, user_id=user_id)
                 conv = _store.get_conversation(conversation_id, user_id=user_id)
                 if conv and conv["title"] == "New conversation":
                     _store.update_title(conversation_id, uploaded_filenames[0][:60], user_id=user_id)
@@ -239,9 +248,9 @@ async def chat(
             else:
                 # Normal text message (with or without files)
                 if original_message:
-                    _store.add_message(conversation_id, "user", original_message)
+                    _store.add_message(conversation_id, "user", original_message, user_id=user_id)
                 if response_text:
-                    _store.add_message(conversation_id, "assistant", response_text)
+                    _store.add_message(conversation_id, "assistant", response_text, user_id=user_id)
                 conv = _store.get_conversation(conversation_id, user_id=user_id)
                 if conv and conv["title"] == "New conversation" and original_message:
                     _store.update_title(conversation_id, original_message[:60].strip(), user_id=user_id)
@@ -309,6 +318,8 @@ async def chat_stream(
     """
 
     user_id = current_user["id"]
+    store = ConversationStore()
+    _require_owned_conversation(store, conversation_id, user_id)
 
     async def generate_events():
         start_time = time.time()
@@ -322,14 +333,13 @@ async def chat_stream(
         response_text = ""
 
         # ── History + Mem0 context ────────────────────────────────────────────
-        store = ConversationStore()
         mem0 = Mem0Client()
         original_message = message
         uploaded_filenames: list[str] = []
 
         history = (
             store.get_recent_messages(
-                conversation_id, limit=settings.conversation_window_size
+                conversation_id, limit=settings.conversation_window_size, user_id=user_id
             )
             if conversation_id
             else []
@@ -460,8 +470,8 @@ async def chat_stream(
                 # Persist file-only upload as a clean conversation turn
                 if conversation_id and uploaded_filenames and upload_summary:
                     synthetic_user = f"[Attached: {', '.join(uploaded_filenames)}]"
-                    store.add_message(conversation_id, "user", synthetic_user)
-                    store.add_message(conversation_id, "assistant", upload_summary)
+                    store.add_message(conversation_id, "user", synthetic_user, user_id=user_id)
+                    store.add_message(conversation_id, "assistant", upload_summary, user_id=user_id)
                     conv = store.get_conversation(conversation_id, user_id=user_id)
                     if conv and conv["title"] == "New conversation":
                         store.update_title(conversation_id, uploaded_filenames[0][:60], user_id=user_id)
@@ -547,8 +557,8 @@ async def chat_stream(
                     # File-only upload that triggered second-phase chat via prompt_intent.
                     # Save the upload interaction (not the internal chat response).
                     synthetic_user = f"[Attached: {', '.join(uploaded_filenames)}]"
-                    store.add_message(conversation_id, "user", synthetic_user)
-                    store.add_message(conversation_id, "assistant", upload_summary)
+                    store.add_message(conversation_id, "user", synthetic_user, user_id=user_id)
+                    store.add_message(conversation_id, "assistant", upload_summary, user_id=user_id)
                     conv = store.get_conversation(conversation_id, user_id=user_id)
                     if conv and conv["title"] == "New conversation":
                         store.update_title(conversation_id, uploaded_filenames[0][:60], user_id=user_id)
@@ -559,9 +569,9 @@ async def chat_stream(
                 else:
                     # Normal text message (with or without files)
                     if original_message:
-                        store.add_message(conversation_id, "user", original_message)
+                        store.add_message(conversation_id, "user", original_message, user_id=user_id)
                     if response_text:
-                        store.add_message(conversation_id, "assistant", response_text)
+                        store.add_message(conversation_id, "assistant", response_text, user_id=user_id)
                     conv = store.get_conversation(conversation_id, user_id=user_id)
                     if conv and conv["title"] == "New conversation" and original_message:
                         store.update_title(conversation_id, original_message[:60].strip(), user_id=user_id)
