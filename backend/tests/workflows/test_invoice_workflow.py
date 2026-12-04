@@ -275,7 +275,7 @@ def test_workflow_manager_execute_sync(mock_store, mock_compile):
     mock_store.return_value = Mock()
 
     manager = WorkflowManager()
-    result = manager.execute_sync(Path("/tmp/test.pdf"))
+    result = manager.execute_sync(Path("/tmp/test.pdf"), user_id="user-a")
 
     assert result is not None
     mock_workflow.stream.assert_called_once()

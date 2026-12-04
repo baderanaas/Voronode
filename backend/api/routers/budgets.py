@@ -22,16 +22,18 @@ _variance_cache = TTLCache(ttl=120)
 
 
 @router.get("/{budget_id}", response_model=BudgetDetailResponse)
-async def get_budget(budget_id: str, _: dict = Depends(get_current_user)):
-    """Get budget details by ID."""
-    cached = _budget_cache.get(budget_id)
+async def get_budget(budget_id: str, current_user: dict = Depends(get_current_user)):
+    """Get one of the current user's budgets by ID."""
+    user_id = current_user["id"]
+    cache_key = f"{user_id}:{budget_id}"
+    cached = _budget_cache.get(cache_key)
     if cached is not None:
         logger.debug("budget_detail_cache_hit", budget_id=budget_id)
         return cached
 
     logger.debug("budget_detail_requested", budget_id=budget_id)
     try:
-        budget_data = _graph_builder.get_budget_by_id(budget_id)
+        budget_data = _graph_builder.get_budget_by_id(budget_id, user_id=user_id)
         if not budget_data:
             raise HTTPException(status_code=404, detail="Budget not found")
         budget_lines = [
@@ -61,49 +63,53 @@ async def get_budget(budget_id: str, _: dict = Depends(get_current_user)):
             status=budget_data["status"],
             budget_lines=budget_lines,
         )
-        _budget_cache.set(budget_id, result)
+        _budget_cache.set(cache_key, result)
         return result
     except HTTPException:
         raise
     except Exception as e:
         logger.error("budget_detail_failed", budget_id=budget_id, error=str(e))
-        raise HTTPException(status_code=500, detail=f"Failed to retrieve budget: {e}")
+        raise HTTPException(status_code=500, detail="Failed to retrieve budget")
 
 
 @router.get("/project/{project_id}")
-async def get_project_budgets(project_id: str, _: dict = Depends(get_current_user)):
-    """Get all budgets for a project."""
-    cached = _project_budgets_cache.get(project_id)
+async def get_project_budgets(project_id: str, current_user: dict = Depends(get_current_user)):
+    """Get the current user's budgets for a project."""
+    user_id = current_user["id"]
+    cache_key = f"{user_id}:{project_id}"
+    cached = _project_budgets_cache.get(cache_key)
     if cached is not None:
         logger.debug("project_budgets_cache_hit", project_id=project_id)
         return cached
 
     logger.debug("project_budgets_requested", project_id=project_id)
     try:
-        budgets = _graph_builder.get_budgets_by_project(project_id)
+        budgets = _graph_builder.get_budgets_by_project(project_id, user_id=user_id)
         result = {
             "project_id": project_id,
             "budget_count": len(budgets),
             "budgets": budgets,
         }
-        _project_budgets_cache.set(project_id, result)
+        _project_budgets_cache.set(cache_key, result)
         return result
     except Exception as e:
         logger.error("project_budgets_failed", project_id=project_id, error=str(e))
-        raise HTTPException(status_code=500, detail=f"Failed to retrieve budgets: {e}")
+        raise HTTPException(status_code=500, detail="Failed to retrieve budgets")
 
 
 @router.get("/{budget_id}/variance", response_model=BudgetVarianceResponse)
-async def get_budget_variance(budget_id: str, _: dict = Depends(get_current_user)):
-    """Calculate budget variance (budget vs actual spend)."""
-    cached = _variance_cache.get(budget_id)
+async def get_budget_variance(budget_id: str, current_user: dict = Depends(get_current_user)):
+    """Calculate variance (budget vs actual spend) for one of the current user's budgets."""
+    user_id = current_user["id"]
+    cache_key = f"{user_id}:{budget_id}"
+    cached = _variance_cache.get(cache_key)
     if cached is not None:
         logger.debug("budget_variance_cache_hit", budget_id=budget_id)
         return cached
 
     logger.debug("budget_variance_requested", budget_id=budget_id)
     try:
-        budget_data = _graph_builder.get_budget_by_id(budget_id)
+        budget_data = _graph_builder.get_budget_by_id(budget_id, user_id=user_id)
         if not budget_data:
             raise HTTPException(status_code=404, detail="Budget not found")
 
@@ -152,12 +158,12 @@ async def get_budget_variance(budget_id: str, _: dict = Depends(get_current_user
             underrun_lines=underrun_lines,
             at_risk_lines=at_risk_lines,
         )
-        _variance_cache.set(budget_id, result)
+        _variance_cache.set(cache_key, result)
         return result
     except HTTPException:
         raise
     except Exception as e:
         logger.error("budget_variance_failed", budget_id=budget_id, error=str(e))
         raise HTTPException(
-            status_code=500, detail=f"Failed to calculate variance: {e}"
+            status_code=500, detail="Failed to calculate variance"
         )

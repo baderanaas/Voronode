@@ -6,7 +6,7 @@ class WorkflowState(TypedDict):
     """State object passed between agents in LangGraph workflow"""
 
     # User identity
-    user_id: Optional[str]  # defaults to "default_user" until auth is added
+    user_id: Optional[str]
 
     # Document info
     document_id: str

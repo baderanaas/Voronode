@@ -42,7 +42,8 @@ class ComplianceCheckTool:
         context: Optional[Dict[str, Any]] = None,
         invoice_id: Optional[str] = None,
         contract_id: Optional[str] = None,
-        user_id: str = "default_user",
+        *,
+        user_id: str,
     ) -> Dict[str, Any]:
         """
         Check compliance.
@@ -85,6 +86,7 @@ class ComplianceCheckTool:
             WHERE i.user_id = $user_id
             OPTIONAL MATCH (c:Contractor)-[:ISSUED]->(i)
             OPTIONAL MATCH (i)-[:BILLED_AGAINST]->(con:Contract)
+            WHERE con.user_id = $user_id
             OPTIONAL MATCH (i)-[:CONTAINS_ITEM]->(li:LineItem)
             RETURN i,
                    c.contractor_id as contractor_id,
@@ -132,7 +134,7 @@ class ComplianceCheckTool:
             )
 
             # Run compliance audit
-            anomalies = self.auditor.audit_invoice(invoice)
+            anomalies = self.auditor.audit_invoice(invoice, user_id=user_id)
 
             is_compliant = len(anomalies) == 0
 

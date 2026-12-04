@@ -19,6 +19,14 @@ from backend.graph.client import Neo4jClient
 logger = get_logger(__name__)
 
 
+def _require_user_id(state) -> str:
+    """Owner of the document being ingested; never fall back to a shared default."""
+    user_id = state.get("user_id")
+    if not user_id:
+        raise ValueError("Workflow state is missing user_id")
+    return user_id
+
+
 def extract_text_node(state: WorkflowState) -> Dict[str, Any]:
     """
     Node 1: Extract raw text from PDF using pdfplumber.
@@ -301,6 +309,8 @@ def compliance_audit_node(state: WorkflowState) -> Dict[str, Any]:
         logger.debug("Compliance audit disabled, skipping")
         return {"compliance_anomalies": []}
 
+    user_id = _require_user_id(state)
+
     try:
         # Convert extracted_data to Invoice model
         invoice = _dict_to_invoice(state["extracted_data"])
@@ -310,7 +320,7 @@ def compliance_audit_node(state: WorkflowState) -> Dict[str, Any]:
         auditor = ContractComplianceAuditor(neo4j_client)
 
         # Run audit
-        compliance_anomalies = auditor.audit_invoice(invoice)
+        compliance_anomalies = auditor.audit_invoice(invoice, user_id=user_id)
 
         # Convert to dicts
         anomaly_dicts = [
@@ -441,7 +451,7 @@ def insert_graph_node(state: WorkflowState) -> Dict[str, Any]:
 
         graph_builder = GraphBuilder()
         invoice_id = graph_builder.insert_invoice(
-            invoice, user_id=state.get("user_id") or "default_user"
+            invoice, user_id=_require_user_id(state)
         )
 
         logger.debug(

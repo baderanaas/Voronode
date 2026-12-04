@@ -32,12 +32,14 @@ class ContractComplianceAuditor:
     def __init__(self, neo4j_client: Neo4jClient):
         self.neo4j = neo4j_client
 
-    def audit_invoice(self, invoice: Invoice) -> List[ComplianceAnomaly]:
+    def audit_invoice(self, invoice: Invoice, *, user_id: str) -> List[ComplianceAnomaly]:
         """
         Perform comprehensive compliance audit on an invoice.
 
         Args:
             invoice: Invoice to audit
+            user_id: Owner of the invoice; only that user's contract and invoices
+                are used, so another user's contract with the same id is never read
 
         Returns:
             List of compliance anomalies detected
@@ -66,7 +68,7 @@ class ContractComplianceAuditor:
             return anomalies
 
         # Fetch contract from Neo4j
-        contract = self._get_contract_from_neo4j(invoice.contract_id)
+        contract = self._get_contract_from_neo4j(invoice.contract_id, user_id=user_id)
 
         if not contract:
             logger.error("Contract not found in database", contract_id=invoice.contract_id)
@@ -87,7 +89,9 @@ class ContractComplianceAuditor:
         # Run validation checks
         anomalies.extend(self._validate_retention(invoice, contract_terms))
         anomalies.extend(self._validate_unit_prices(invoice, contract_terms))
-        anomalies.extend(self._validate_billing_cap(invoice, contract, contract_terms))
+        anomalies.extend(
+            self._validate_billing_cap(invoice, contract, contract_terms, user_id=user_id)
+        )
         anomalies.extend(self._validate_scope(invoice, contract_terms))
 
         logger.debug(
@@ -98,15 +102,17 @@ class ContractComplianceAuditor:
 
         return anomalies
 
-    def _get_contract_from_neo4j(self, contract_id: str) -> Optional[Dict[str, Any]]:
-        """Fetch contract from Neo4j knowledge graph."""
+    def _get_contract_from_neo4j(
+        self, contract_id: str, *, user_id: str
+    ) -> Optional[Dict[str, Any]]:
+        """Fetch user_id's contract from Neo4j knowledge graph."""
         query = """
-        MATCH (c:Contract {contract_id: $contract_id})
+        MATCH (c:Contract {contract_id: $contract_id, user_id: $user_id})
         RETURN c
         """
 
         with self.neo4j.driver.session() as session:
-            result = session.run(query, contract_id=contract_id)
+            result = session.run(query, contract_id=contract_id, user_id=user_id)
             record = result.single()
 
             if record:
@@ -265,7 +271,12 @@ class ContractComplianceAuditor:
         return anomalies
 
     def _validate_billing_cap(
-        self, invoice: Invoice, contract: Dict[str, Any], contract_terms: ContractTerm
+        self,
+        invoice: Invoice,
+        contract: Dict[str, Any],
+        contract_terms: ContractTerm,
+        *,
+        user_id: str,
     ) -> List[ComplianceAnomaly]:
         """
         Validate that total billing doesn't exceed contract cap.
@@ -280,7 +291,9 @@ class ContractComplianceAuditor:
             return anomalies
 
         # Get sum of all invoices for this contract
-        total_billed = self._get_total_billed_for_contract(invoice.contract_id)
+        total_billed = self._get_total_billed_for_contract(
+            invoice.contract_id, user_id=user_id, exclude_invoice_number=invoice.invoice_number
+        )
 
         # Add current invoice
         total_with_current = total_billed + invoice.amount
@@ -363,23 +376,35 @@ class ContractComplianceAuditor:
 
         return anomalies
 
-    def _get_total_billed_for_contract(self, contract_id: str) -> Decimal:
+    def _get_total_billed_for_contract(
+        self, contract_id: str, *, user_id: str, exclude_invoice_number: Optional[str] = None
+    ) -> Decimal:
         """
-        Get total amount billed for a contract from all invoices.
+        Get the total already billed against one of user_id's contracts.
 
         Args:
             contract_id: Contract ID to query
+            user_id: Owner of the contract and invoices
+            exclude_invoice_number: The invoice being audited; left out so it is not
+                counted twice when it is already stored
 
         Returns:
-            Total amount billed across all invoices
+            Total amount billed across user_id's other invoices on this contract
         """
         query = """
-        MATCH (i:Invoice)-[:BELONGS_TO]->(c:Contract {contract_id: $contract_id})
-        RETURN sum(i.total_amount) as total_billed
+        MATCH (i:Invoice)-[:BILLED_AGAINST]->(c:Contract {contract_id: $contract_id, user_id: $user_id})
+        WHERE i.user_id = $user_id
+          AND ($exclude IS NULL OR i.invoice_number <> $exclude)
+        RETURN sum(i.amount) as total_billed
         """
 
         with self.neo4j.driver.session() as session:
-            result = session.run(query, contract_id=contract_id)
+            result = session.run(
+                query,
+                contract_id=contract_id,
+                user_id=user_id,
+                exclude=exclude_invoice_number,
+            )
             record = result.single()
 
             if record and record["total_billed"]:

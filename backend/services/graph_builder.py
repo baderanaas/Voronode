@@ -17,7 +17,7 @@ class GraphBuilder:
     def __init__(self):
         self.neo4j_client = Neo4jClient()
 
-    def insert_invoice(self, invoice: Invoice, user_id: str = "default_user") -> str:
+    def insert_invoice(self, invoice: Invoice, *, user_id: str) -> str:
         """
         Insert invoice into Neo4j with all relationships.
 
@@ -30,6 +30,9 @@ class GraphBuilder:
 
         Args:
             invoice: Invoice model to insert
+            user_id: Owner. Invoices are keyed by (invoice_number, user_id), so another
+                user's invoice with the same number is a separate node and is never
+                updated or re-owned.
 
         Returns:
             Invoice ID (Neo4j node ID)
@@ -49,12 +52,12 @@ class GraphBuilder:
             logger.debug("contractor_resolved", contractor_id=contractor_id)
 
             # Step 2: Create invoice node
-            invoice_id = self._create_invoice_node(invoice, contractor_id, user_id)
+            invoice_id = self._create_invoice_node(invoice, contractor_id, user_id=user_id)
             logger.debug("invoice_node_created", invoice_id=invoice_id)
 
             # Step 3: Create line items
             for item in invoice.line_items:
-                self._create_line_item(invoice_id, item)
+                self._create_line_item(invoice_id, item, user_id=user_id)
 
             logger.debug(
                 "graph_insertion_complete",
@@ -125,7 +128,7 @@ class GraphBuilder:
         return contractor_id
 
     def _create_invoice_node(
-        self, invoice: Invoice, contractor_id: str, user_id: str = "default_user"
+        self, invoice: Invoice, contractor_id: str, *, user_id: str
     ) -> str:
         """
         Create or update invoice node with MERGE (idempotent).
@@ -138,7 +141,7 @@ class GraphBuilder:
             Invoice ID
         """
         query = """
-        MERGE (i:Invoice {invoice_number: $invoice_number})
+        MERGE (i:Invoice {invoice_number: $invoice_number, user_id: $user_id})
         ON CREATE SET i.id = $id,
                       i.date = date($date),
                       i.amount = $amount,
@@ -150,15 +153,14 @@ class GraphBuilder:
                      i.updated_at = datetime()
         SET i.due_date = CASE WHEN $due_date IS NOT NULL THEN date($due_date) ELSE null END,
             i.extracted_at = datetime($extracted_at),
-            i.extraction_confidence = $extraction_confidence,
-            i.user_id = $user_id
+            i.extraction_confidence = $extraction_confidence
 
         WITH i
         MATCH (c:Contractor {id: $contractor_id})
         MERGE (c)-[:ISSUED]->(i)
 
         WITH i
-        OPTIONAL MATCH (con:Contract {id: $contract_id})
+        OPTIONAL MATCH (con:Contract {id: $contract_id, user_id: $user_id})
         FOREACH (x IN CASE WHEN con IS NOT NULL THEN [1] ELSE [] END |
             MERGE (i)-[:BILLED_AGAINST]->(con)
         )
@@ -187,7 +189,7 @@ class GraphBuilder:
 
         return result[0]["id"]
 
-    def _create_line_item(self, invoice_id: str, item: LineItem) -> None:
+    def _create_line_item(self, invoice_id: str, item: LineItem, *, user_id: str) -> None:
         """
         Create line item node and relationships.
 
@@ -198,6 +200,7 @@ class GraphBuilder:
         Args:
             invoice_id: Parent invoice ID
             item: LineItem model
+            user_id: Owner of the parent invoice; only that user's budget lines are linked
         """
         query = """
         MERGE (li:LineItem {id: $id})
@@ -209,11 +212,11 @@ class GraphBuilder:
             li.updated_at = datetime()
 
         WITH li
-        MATCH (i:Invoice {id: $invoice_id})
+        MATCH (i:Invoice {id: $invoice_id, user_id: $user_id})
         MERGE (i)-[:CONTAINS_ITEM]->(li)
 
         WITH li
-        OPTIONAL MATCH (bl:BudgetLine {cost_code: $cost_code})
+        OPTIONAL MATCH (bl:BudgetLine {cost_code: $cost_code, user_id: $user_id})
         FOREACH (x IN CASE WHEN bl IS NOT NULL THEN [1] ELSE [] END |
             MERGE (li)-[:MAPS_TO]->(bl)
         )
@@ -227,6 +230,7 @@ class GraphBuilder:
             "unit_price": float(item.unit_price),
             "total": float(item.total),
             "invoice_id": invoice_id,
+            "user_id": user_id,
         }
 
         self.neo4j_client.run_query(query, params)
@@ -237,7 +241,7 @@ class GraphBuilder:
             cost_code=item.cost_code,
         )
 
-    def insert_contract(self, contract: Contract, user_id: str = "default_user") -> str:
+    def insert_contract(self, contract: Contract, *, user_id: str) -> str:
         """
         Insert contract into Neo4j with all relationships.
 
@@ -278,7 +282,7 @@ class GraphBuilder:
             )
 
             query = """
-            MERGE (ct:Contract {contract_id: $contract_id})
+            MERGE (ct:Contract {contract_id: $contract_id, user_id: $user_id})
             ON CREATE SET ct.id = $id,
                           ct.contractor_id = $contractor_id,
                           ct.contractor_name = $contractor_name,
@@ -293,7 +297,6 @@ class GraphBuilder:
                           ct.approved_cost_codes = $approved_cost_codes,
                           ct.extracted_at = datetime($extracted_at),
                           ct.extraction_confidence = $extraction_confidence,
-                          ct.user_id = $user_id,
                           ct.created_at = datetime()
             ON MATCH SET ct.contractor_name = $contractor_name,
                          ct.project_name = $project_name,
@@ -306,7 +309,6 @@ class GraphBuilder:
                          ct.approved_cost_codes = $approved_cost_codes,
                          ct.extracted_at = datetime($extracted_at),
                          ct.extraction_confidence = $extraction_confidence,
-                         ct.user_id = $user_id,
                          ct.updated_at = datetime()
 
             WITH ct
@@ -412,18 +414,19 @@ class GraphBuilder:
 
         return project_id
 
-    def get_contract_by_id(self, contract_id: str) -> Optional[Dict[str, Any]]:
+    def get_contract_by_id(self, contract_id: str, *, user_id: str) -> Optional[Dict[str, Any]]:
         """
-        Retrieve contract from Neo4j.
+        Retrieve one of user_id's contracts from Neo4j.
 
         Args:
             contract_id: Contract ID
+            user_id: Owner; another user's contract with the same id is not returned
 
         Returns:
             Contract data dict, or None if not found
         """
         query = """
-        MATCH (ct:Contract {contract_id: $contract_id})
+        MATCH (ct:Contract {contract_id: $contract_id, user_id: $user_id})
         OPTIONAL MATCH (c:Contractor)-[:HAS_CONTRACT]->(ct)
         OPTIONAL MATCH (ct)-[:FOR_PROJECT]->(p:Project)
         RETURN ct,
@@ -431,7 +434,9 @@ class GraphBuilder:
                p.name as project_name
         """
 
-        result = self.neo4j_client.run_query(query, {"contract_id": contract_id})
+        result = self.neo4j_client.run_query(
+            query, {"contract_id": contract_id, "user_id": user_id}
+        )
 
         if not result:
             return None
@@ -462,18 +467,19 @@ class GraphBuilder:
             "extraction_confidence": node.get("extraction_confidence"),
         }
 
-    def get_invoice_by_id(self, invoice_id: str) -> Optional[Dict[str, Any]]:
+    def get_invoice_by_id(self, invoice_id: str, *, user_id: str) -> Optional[Dict[str, Any]]:
         """
-        Retrieve invoice with line items from Neo4j.
+        Retrieve one of user_id's invoices with line items from Neo4j.
 
         Args:
             invoice_id: Invoice ID
+            user_id: Owner; another user's invoice is not returned
 
         Returns:
             Invoice data with nested line items, or None if not found
         """
         query = """
-        MATCH (i:Invoice {id: $invoice_id})
+        MATCH (i:Invoice {id: $invoice_id, user_id: $user_id})
         OPTIONAL MATCH (i)-[:CONTAINS_ITEM]->(li:LineItem)
         OPTIONAL MATCH (c:Contractor)-[:ISSUED]->(i)
         RETURN i,
@@ -488,7 +494,9 @@ class GraphBuilder:
                }) as line_items
         """
 
-        result = self.neo4j_client.run_query(query, {"invoice_id": invoice_id})
+        result = self.neo4j_client.run_query(
+            query, {"invoice_id": invoice_id, "user_id": user_id}
+        )
 
         if not result:
             return None
@@ -516,7 +524,8 @@ class GraphBuilder:
         self,
         budget: "Budget",
         budget_lines: List["BudgetLine"],
-        user_id: str = "default_user",
+        *,
+        user_id: str,
     ) -> str:
         """
         Insert budget and budget lines into Neo4j.
@@ -550,7 +559,7 @@ class GraphBuilder:
 
             # Step 2: Create Budget node
             budget_query = """
-            MERGE (b:Budget {id: $id})
+            MERGE (b:Budget {id: $id, user_id: $user_id})
             ON CREATE SET b.budget_id = $budget_id,
                           b.project_id = $project_id,
                           b.project_name = $project_name,
@@ -561,7 +570,6 @@ class GraphBuilder:
                           b.extracted_at = datetime($extracted_at),
                           b.validation_warnings = $validation_warnings,
                           b.status = $status,
-                          b.user_id = $user_id,
                           b.created_at = datetime()
             ON MATCH SET b.project_name = $project_name,
                          b.total_allocated = $total_allocated,
@@ -571,7 +579,6 @@ class GraphBuilder:
                          b.extracted_at = datetime($extracted_at),
                          b.validation_warnings = $validation_warnings,
                          b.status = $status,
-                         b.user_id = $user_id,
                          b.updated_at = datetime()
 
             WITH b
@@ -604,7 +611,7 @@ class GraphBuilder:
 
             # Step 3: Insert budget lines
             for line in budget_lines:
-                self._insert_budget_line(line, budget.id, project_id, user_id)
+                self._insert_budget_line(line, budget.id, project_id, user_id=user_id)
 
             logger.debug(
                 "budget_insertion_complete",
@@ -627,11 +634,12 @@ class GraphBuilder:
         line: "BudgetLine",
         budget_id: str,
         project_id: str,
-        user_id: str = "default_user",
+        *,
+        user_id: str,
     ):
         """Insert a single budget line into Neo4j."""
         query = """
-        MERGE (bl:BudgetLine {id: $id})
+        MERGE (bl:BudgetLine {id: $id, user_id: $user_id})
         ON CREATE SET bl.budget_line_id = $budget_line_id,
                       bl.project_id = $project_id,
                       bl.cost_code = $cost_code,
@@ -639,7 +647,6 @@ class GraphBuilder:
                       bl.allocated = $allocated,
                       bl.spent = $spent,
                       bl.remaining = $remaining,
-                      bl.user_id = $user_id,
                       bl.created_at = datetime()
         ON MATCH SET bl.allocated = $allocated,
                      bl.spent = $spent,
@@ -647,7 +654,7 @@ class GraphBuilder:
                      bl.updated_at = datetime()
 
         WITH bl
-        MATCH (b:Budget {id: $budget_id})
+        MATCH (b:Budget {id: $budget_id, user_id: $user_id})
         MERGE (b)-[:HAS_LINE]->(bl)
 
         WITH bl
@@ -678,26 +685,30 @@ class GraphBuilder:
             cost_code=line.cost_code,
         )
 
-    def get_budget_by_id(self, budget_id: str) -> Optional[Dict[str, Any]]:
+    def get_budget_by_id(self, budget_id: str, *, user_id: str) -> Optional[Dict[str, Any]]:
         """
-        Retrieve budget with all budget lines from Neo4j.
+        Retrieve one of user_id's budgets with its budget lines from Neo4j.
 
         Args:
             budget_id: Budget ID
+            user_id: Owner; another user's budget with the same id is not returned
 
         Returns:
             Budget data dict with budget_lines array, or None if not found
         """
         query = """
-        MATCH (b:Budget {id: $budget_id})
+        MATCH (b:Budget {id: $budget_id, user_id: $user_id})
         OPTIONAL MATCH (p:Project)-[:HAS_BUDGET]->(b)
         OPTIONAL MATCH (b)-[:HAS_LINE]->(bl:BudgetLine)
+        WHERE bl.user_id = $user_id
         RETURN b,
                p.name as project_name,
                collect(bl) as budget_lines
         """
 
-        result = self.neo4j_client.run_query(query, {"budget_id": budget_id})
+        result = self.neo4j_client.run_query(
+            query, {"budget_id": budget_id, "user_id": user_id}
+        )
 
         if not result:
             return None
@@ -729,25 +740,30 @@ class GraphBuilder:
             ],
         }
 
-    def get_budgets_by_project(self, project_id: str) -> List[Dict[str, Any]]:
+    def get_budgets_by_project(self, project_id: str, *, user_id: str) -> List[Dict[str, Any]]:
         """
-        Get all budgets for a project.
+        Get user_id's budgets for a project (projects are shared across users).
 
         Args:
             project_id: Project ID
+            user_id: Owner; other users' budgets on the same project are not returned
 
         Returns:
             List of budget data dicts
         """
         query = """
         MATCH (p:Project {id: $project_id})-[:HAS_BUDGET]->(b:Budget)
+        WHERE b.user_id = $user_id
         OPTIONAL MATCH (b)-[:HAS_LINE]->(bl:BudgetLine)
+        WHERE bl.user_id = $user_id
         RETURN b,
                collect(bl) as budget_lines
         ORDER BY b.created_at DESC
         """
 
-        results = self.neo4j_client.run_query(query, {"project_id": project_id})
+        results = self.neo4j_client.run_query(
+            query, {"project_id": project_id, "user_id": user_id}
+        )
 
         budgets = []
         for record in results:

@@ -32,9 +32,13 @@ class WorkflowTool:
         query: str = "",
         action: str = "",
         context: Optional[Dict[str, Any]] = None,
+        *,
+        user_id: str,
     ) -> Dict[str, Any]:
         """
         Main entry point for the tool.
+
+        Every action is limited to workflows owned by user_id.
 
         Args:
             query: User's original query
@@ -50,13 +54,16 @@ class WorkflowTool:
         """
         logger.debug("workflow_tool_run", action=action[:100])
 
+        if not user_id:
+            raise ValueError("WorkflowTool requires user_id")
+
         # Parse action into command and parameters
         parsed = self._parse_action(action)
         command = parsed["command"]
         params = parsed["params"]
 
         if command == "list_quarantined":
-            return self._get_quarantined_workflows()
+            return self._get_quarantined_workflows(user_id)
 
         elif command == "get_status":
             if "workflow_id" not in params:
@@ -64,7 +71,7 @@ class WorkflowTool:
                     "error": "Missing 'workflow_id' for get_status action",
                     "status": "failed",
                 }
-            return self._get_workflow_status(workflow_id=params["workflow_id"])
+            return self._get_workflow_status(params["workflow_id"], user_id)
 
         elif command == "resume":
             required_args = ["workflow_id", "approved"]
@@ -89,6 +96,7 @@ class WorkflowTool:
                 approved=approved,
                 corrections=corrections,
                 notes=params.get("notes", ""),
+                user_id=user_id,
             )
 
         else:
@@ -126,10 +134,10 @@ class WorkflowTool:
 
         return {"command": command, "params": params}
 
-    def _get_quarantined_workflows(self) -> Dict[str, Any]:
+    def _get_quarantined_workflows(self, user_id: str) -> Dict[str, Any]:
         """Retrieve workflows awaiting human review."""
         try:
-            workflows = self.workflow_manager.get_quarantined_workflows()
+            workflows = self.workflow_manager.get_quarantined_workflows(user_id=user_id)
 
             if not workflows:
                 return {
@@ -169,12 +177,12 @@ class WorkflowTool:
                 "error": f"Failed to retrieve quarantined workflows: {e}",
             }
 
-    def _get_workflow_status(self, workflow_id: str) -> Dict[str, Any]:
-        """Get the status of a specific workflow."""
+    def _get_workflow_status(self, workflow_id: str, user_id: str) -> Dict[str, Any]:
+        """Get the status of one of user_id's workflows; others read as not found."""
         try:
             workflow = self.workflow_manager.get_workflow_status(workflow_id)
 
-            if not workflow:
+            if not workflow or workflow.get("user_id") != user_id:
                 return {
                     "status": "failed",
                     "error": f"Workflow with ID '{workflow_id}' not found",
@@ -217,8 +225,9 @@ class WorkflowTool:
         approved: bool,
         corrections: Dict[str, Any],
         notes: str,
+        user_id: str,
     ) -> Dict[str, Any]:
-        """Resume a quarantined workflow."""
+        """Resume one of user_id's quarantined workflows."""
         try:
             human_feedback = {
                 "approved": approved,
@@ -226,7 +235,9 @@ class WorkflowTool:
                 "notes": notes,
             }
 
-            final_state = self.workflow_manager.resume_workflow(workflow_id, human_feedback)
+            final_state = self.workflow_manager.resume_workflow(
+                workflow_id, human_feedback, user_id=user_id
+            )
 
             logger.debug(
                 "workflow_tool_resumed",

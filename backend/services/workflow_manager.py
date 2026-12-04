@@ -21,7 +21,7 @@ class WorkflowManager:
         self.workflow = compile_workflow_with_checkpoints()
         self.store = WorkflowStore()
 
-    def execute_sync(self, pdf_path: Path, document_type: str = "invoice", user_id: str = "default_user") -> Dict[str, Any]:
+    def execute_sync(self, pdf_path: Path, document_type: str = "invoice", *, user_id: str) -> Dict[str, Any]:
         """
         Execute workflow synchronously (blocking).
 
@@ -46,6 +46,7 @@ class WorkflowManager:
             "document_id": document_id,
             "document_path": str(pdf_path),
             "document_type": document_type,
+            "user_id": user_id,
             "raw_text": None,
             "extracted_data": None,
             "validation_results": [],
@@ -146,7 +147,7 @@ class WorkflowManager:
             return error_state
 
     def resume_workflow(
-        self, document_id: str, human_feedback: Dict[str, Any], user_id: Optional[str] = None
+        self, document_id: str, human_feedback: Dict[str, Any], *, user_id: str
     ) -> Dict[str, Any]:
         """
         Resume paused workflow with human corrections.
@@ -171,10 +172,13 @@ class WorkflowManager:
             raise ValueError(f"Workflow not found: {document_id}")
 
         stored_user_id = stored.get("user_id")
-        if user_id and stored_user_id and stored_user_id != user_id:
+        if not user_id:
+            raise ValueError("user_id is required to resume a workflow")
+        if stored_user_id and stored_user_id != user_id:
             raise PermissionError(f"Workflow {document_id} does not belong to this user")
 
         state = stored["state"]
+        state["user_id"] = state.get("user_id") or stored_user_id or user_id
 
         # Check if workflow is actually paused
         if not state.get("paused"):
