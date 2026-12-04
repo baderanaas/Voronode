@@ -14,6 +14,7 @@ utils_path = Path(__file__).parent.parent / "utils"
 sys.path.insert(0, str(utils_path))
 
 from formatters import (
+    escape_html,
     get_severity_color,
     format_anomaly_type,
     get_anomaly_icon,
@@ -24,18 +25,22 @@ def render_anomaly_badge(anomaly: Dict[str, Any], compact: bool = False):
     """
     Render an anomaly badge with severity color.
 
+    Every field is escaped: the message quotes uploaded documents, so it is
+    attacker-controlled text.
+
     Args:
         anomaly: Anomaly data dictionary with 'type', 'severity', 'message'
         compact: Whether to show compact version
     """
-    anomaly_type = anomaly.get("type", "unknown")
-    severity = anomaly.get("severity", "medium")
-    message = anomaly.get("message", "No details")
+    anomaly_type = str(anomaly.get("type") or "unknown")
+    severity = str(anomaly.get("severity") or "medium")
+    message = escape_html(anomaly.get("message") or "No details")
 
     # Get styling
     color = get_severity_color(severity)
-    icon = get_anomaly_icon(anomaly_type)
-    formatted_type = format_anomaly_type(anomaly_type)
+    icon = escape_html(get_anomaly_icon(anomaly_type))
+    formatted_type = escape_html(format_anomaly_type(anomaly_type))
+    severity_label = escape_html(severity.upper())
 
     if compact:
         # Compact badge (just icon and type)
@@ -53,7 +58,7 @@ def render_anomaly_badge(anomaly: Dict[str, Any], compact: bool = False):
             f'padding: 0.75rem; border-radius: 0.5rem; '
             f'margin: 0.5rem 0; border-left: 4px solid {color};">'
             f'<strong>{icon} {formatted_type}</strong> '
-            f'<span style="color: #333; margin-left: 0.5rem;">({severity.upper()})</span><br>'
+            f'<span style="color: #333; margin-left: 0.5rem;">({severity_label})</span><br>'
             f'<span style="color: #555;">{message}</span>'
             f"</div>",
             unsafe_allow_html=True,
@@ -93,7 +98,7 @@ def render_anomaly_summary(anomalies: List[Dict[str, Any]]):
     # Count by severity
     severity_counts = {"low": 0, "medium": 0, "high": 0, "critical": 0}
     for anomaly in anomalies:
-        severity = anomaly.get("severity", "medium").lower()
+        severity = str(anomaly.get("severity") or "medium").lower()
         severity_counts[severity] = severity_counts.get(severity, 0) + 1
 
     # Display counts

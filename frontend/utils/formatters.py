@@ -4,9 +4,20 @@ Data Formatting Utilities
 Helper functions for displaying data in the Streamlit UI.
 """
 
+import html
 from datetime import datetime
 from typing import Any, Dict, List
 from decimal import Decimal
+
+
+def escape_html(value: Any) -> str:
+    """Text safe to place inside HTML passed to st.markdown(unsafe_allow_html=True).
+
+    Values from documents, the backend or the user can carry markup such as
+    <img onerror=...>; escaping makes them display as text. Newlines become
+    <br> so a blank line cannot end the surrounding HTML block.
+    """
+    return html.escape(str(value), quote=True).replace("\r\n", "\n").replace("\n", "<br>")
 
 
 def format_currency(amount: float | Decimal | str) -> str:

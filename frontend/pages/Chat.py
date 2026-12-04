@@ -16,6 +16,7 @@ frontend_path = Path(__file__).parent.parent
 sys.path.insert(0, str(frontend_path))
 
 from utils.api_client import APIClient
+from utils.formatters import escape_html
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -167,7 +168,7 @@ for msg in st.session_state.chat_messages:
             attachments = msg.get("attachments", [])
             if attachments:
                 names_html = " ".join(
-                    f"<span style='font-size:0.85rem;color:#888;'>📎 {n}</span>"
+                    f"<span style='font-size:0.85rem;color:#888;'>📎 {escape_html(n)}</span>"
                     for n in attachments
                 )
                 st.markdown(names_html, unsafe_allow_html=True)
