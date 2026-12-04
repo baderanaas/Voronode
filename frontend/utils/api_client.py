@@ -14,14 +14,6 @@ import time
 
 
 _SESSION_CACHE_KEY = "_api_response_cache"
-_PAGE_CACHE_KEYS = (
-    "_analytics_data",
-    "_analytics_cached_at",
-    "_graph_stats",
-    "_graph_stats_cached_at",
-    "_risk_stats",
-    "_risk_stats_at",
-)
 
 
 class APIClient:
@@ -150,8 +142,7 @@ class APIClient:
 
     def get_graph_stats(self) -> Dict[str, Any]:
         """Get graph database statistics."""
-        response = self._request("GET", "/api/graph/stats")
-        return response.json()
+        return self._cached_get(60, "/api/graph/stats")
 
     def get_project_graph(self, project_id: str) -> Dict[str, Any]:
         """Get subgraph for a specific project."""
@@ -160,8 +151,7 @@ class APIClient:
     # Analytics
     def get_analytics_dashboard(self) -> Dict[str, Any]:
         """Get all analytics dashboard data in one request."""
-        response = self._request("GET", "/api/analytics/dashboard")
-        return response.json()
+        return self._cached_get(60, "/api/analytics/dashboard")
 
     # Invoice Data
     def get_invoice(self, invoice_id: str) -> Dict[str, Any]:
@@ -356,7 +346,5 @@ class APIClient:
 
     @staticmethod
     def clear_user_data():
-        """Drop every cached response and page-level stat this session holds, for logout."""
+        """Drop every cached response this session holds, for login and logout."""
         APIClient.clear_cache()
-        for key in _PAGE_CACHE_KEYS:
-            st.session_state.pop(key, None)

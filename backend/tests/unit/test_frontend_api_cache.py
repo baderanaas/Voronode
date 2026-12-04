@@ -6,6 +6,7 @@ import pytest
 
 from frontend.utils import api_client as api_module
 from frontend.utils.api_client import APIClient
+from frontend.utils.session import login, logout
 
 
 class _Session(dict):
@@ -80,16 +81,76 @@ def test_clear_cache_empties_only_current_session(sessions):
     assert api_module._SESSION_CACHE_KEY in store["a"]
 
 
+class _Clock:
+    def __init__(self, now=100.0):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+
 def test_entries_expire_after_ttl(sessions):
     """A response older than its TTL is fetched again."""
     _, activate = sessions
     activate("a")
     a = _client("token-a", [])
-    with patch.object(api_module.time, "monotonic", side_effect=[100.0, 105.0, 120.0, 121.0]):
+    clock = _Clock()
+    with patch.object(api_module.time, "monotonic", clock):
         a.list_workflows()
+        clock.now += 5
         a.list_workflows()
+        assert a._request.call_count == 1
+        clock.now += 60
         a.list_workflows()
     assert a._request.call_count == 2
+
+
+def test_same_args_different_tokens_fetch_twice(sessions):
+    """The token is part of the key: one store, two tokens, two fetches."""
+    store, activate = sessions
+    activate("a")
+    _client("token-a", {"id": "a"}).get_invoice("inv-1")
+    second = _client("token-b", {"id": "b"})
+    assert second.get_invoice("inv-1") == {"id": "b"}
+    second._request.assert_called_once()
+    assert len(store["a"][api_module._SESSION_CACHE_KEY]) == 2
+
+
+def test_different_params_use_different_keys(sessions):
+    """Same endpoint with other params is a separate entry."""
+    _, activate = sessions
+    activate("a")
+    a = _client("token-a", [])
+    a._cached_get(60, "/x", {"q": 1})
+    a._cached_get(60, "/x", {"q": 2})
+    a._cached_get(60, "/x", {"q": 1})
+    assert a._request.call_count == 2
+
+
+def test_expired_entries_are_swept_on_next_fetch(sessions):
+    """A fetch drops entries already past their TTL."""
+    store, activate = sessions
+    activate("a")
+    a = _client("token-a", [])
+    clock = _Clock()
+    with patch.object(api_module.time, "monotonic", clock):
+        a._cached_get(10, "/old")
+        clock.now += 11
+        a._cached_get(10, "/new")
+    keys = [k[1] for k in store["a"][api_module._SESSION_CACHE_KEY]]
+    assert keys == ["/new"]
+
+
+def test_graph_stats_and_analytics_are_token_keyed(sessions):
+    """Page stats go through the per-session cache, so a new token misses."""
+    _, activate = sessions
+    activate("a")
+    _client("token-a", {"n": 1}).get_graph_stats()
+    _client("token-a", {"n": 1}).get_analytics_dashboard()
+    other = _client("token-b", {"n": 2})
+    assert other.get_graph_stats() == {"n": 2}
+    assert other.get_analytics_dashboard() == {"n": 2}
+    assert other._request.call_count == 2
 
 
 def test_failed_fetch_is_not_cached(sessions):
@@ -113,14 +174,30 @@ def test_cached_value_is_not_shared_by_reference(sessions):
     assert a.list_workflows() == [{"status": "quarantined"}]
 
 
-def test_logout_clears_page_level_stats(sessions):
-    """Per-page stat caches go too, so the next user never sees them."""
+def test_logout_clears_tokens_and_cache(sessions):
+    """Logout wipes the token on the session and on the shared client."""
+    store, activate = sessions
+    activate("a")
+    client = _client("token-a", [])
+    client.list_workflows()
+    state = {"token": "token-a", "api": client, "chat_messages": [1], "username": "alice"}
+
+    logout(state)
+
+    assert state["token"] is None
+    assert client.token is None
+    assert state["chat_messages"] == []
+    assert api_module._SESSION_CACHE_KEY not in store["a"]
+
+
+def test_login_clears_cache_and_conversation_state(sessions):
+    """A new login starts with no cached data or old chat from the last user."""
     store, activate = sessions
     activate("a")
     _client("token-a", []).list_workflows()
-    for key in api_module._PAGE_CACHE_KEYS:
-        store["a"][key] = "user-a data"
+    state = {"chat_messages": [1], "conversations": [2]}
 
-    APIClient.clear_user_data()
+    login(state, "token-b", "bob")
 
-    assert not set(store["a"]) & {api_module._SESSION_CACHE_KEY, *api_module._PAGE_CACHE_KEYS}
+    assert state == {"token": "token-b", "username": "bob"}
+    assert api_module._SESSION_CACHE_KEY not in store["a"]

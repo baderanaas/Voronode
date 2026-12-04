@@ -15,6 +15,7 @@ sys.path.insert(0, str(frontend_path))
 
 from utils.api_client import APIClient
 from utils.logger import get_logger
+from utils.session import login
 
 logger = get_logger(__name__)
 
@@ -46,13 +47,7 @@ with tab_login:
         else:
             try:
                 token = api.login(username, password)
-                st.session_state.token = token
-                st.session_state.username = username
-                # Clear any stale conversation state
-                st.session_state.pop("chat_messages", None)
-                st.session_state.pop("current_conversation_id", None)
-                st.session_state.pop("conversations", None)
-                APIClient.clear_user_data()
+                login(st.session_state, token, username)
                 st.rerun()
             except Exception as e:
                 logger.error("login_failed", error=e, username=username)
@@ -77,13 +72,7 @@ with tab_register:
         else:
             try:
                 token = api.register(new_username, new_password)
-                st.session_state.token = token
-                st.session_state.username = new_username
-                # Clear any stale conversation state
-                st.session_state.pop("chat_messages", None)
-                st.session_state.pop("current_conversation_id", None)
-                st.session_state.pop("conversations", None)
-                APIClient.clear_user_data()
+                login(st.session_state, token, new_username)
                 st.rerun()
             except Exception as e:
                 logger.error("register_failed", error=e, username=new_username)

@@ -6,7 +6,6 @@ All data is scoped to the authenticated user.
 """
 
 import sys
-import time
 from pathlib import Path
 
 import plotly.graph_objects as go
@@ -22,22 +21,6 @@ from utils.logger import get_logger
 logger = get_logger(__name__)
 
 
-_CACHE_TTL = 60  # seconds
-
-
-def _load_dashboard(api: APIClient) -> dict:
-    """Return analytics data from session-state cache, re-fetching when stale."""
-    now = time.monotonic()
-    cached_at = st.session_state.get("_analytics_cached_at", 0)
-    cached_data = st.session_state.get("_analytics_data")
-    if cached_data is not None and (now - cached_at) < _CACHE_TTL:
-        return cached_data
-    data = api.get_analytics_dashboard()
-    st.session_state["_analytics_data"] = data
-    st.session_state["_analytics_cached_at"] = now
-    return data
-
-
 st.title("Analytics Dashboard")
 st.markdown("Budget variance, contractor spend, and invoice aging — scoped to your data.")
 
@@ -45,15 +28,14 @@ api = APIClient()
 api.token = st.session_state.get("token")
 
 if st.button("Refresh"):
-    st.session_state.pop("_analytics_data", None)
-    st.session_state.pop("_analytics_cached_at", None)
+    api.clear_cache()
     st.rerun()
 
 st.divider()
 
 # ── Load data ─────────────────────────────────────────────────────────────────
 try:
-    data = _load_dashboard(api)
+    data = api.get_analytics_dashboard()
 except Exception as e:
     logger.error("analytics_load_failed", error=e)
     st.error(f"Failed to load analytics: {e}")

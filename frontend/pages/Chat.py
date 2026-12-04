@@ -18,6 +18,7 @@ sys.path.insert(0, str(frontend_path))
 from utils.api_client import APIClient
 from utils.formatters import escape_html
 from utils.logger import get_logger
+from utils.session import logout
 
 logger = get_logger(__name__)
 
@@ -99,11 +100,7 @@ with st.sidebar:
     if username:
         st.caption(f"Logged in as **{username}**")
     if st.button("Logout", use_container_width=True):
-        st.session_state.token = None
-        st.session_state.chat_messages = []
-        st.session_state.current_conversation_id = None
-        st.session_state.conversations = []
-        APIClient.clear_user_data()
+        logout(st.session_state)
         st.rerun()
 
     st.markdown("### 💬 Conversations")
