@@ -35,14 +35,16 @@ The **Planner** does. When files are present in the request, the planner analyze
   "route": "upload_plan",
   "plan": {
     "steps": [
-      {"tool": "InvoiceUploadTool",  "action": "process|file_path=/tmp/abc.pdf"},
-      {"tool": "ContractUploadTool", "action": "process|file_path=/tmp/xyz.pdf"}
+      {"tool": "InvoiceUploadTool",  "action": "process|file_id=file_1"},
+      {"tool": "ContractUploadTool", "action": "process|file_id=file_2"}
     ]
   }
 }
 ```
 
 The `UploadAgent` is a pure executor — it reads the steps from the plan and runs them in order. It has no classification logic of its own.
+
+The planner only ever sees opaque file ids (`file_1`, `file_2`, …). The chat route keeps the id → temp-path map server-side in `ConversationState["uploaded_files"]`; `UploadAgent` resolves each step's id against that map and refuses raw paths, unknown ids and repeated ids. Tools never delete files — the chat route removes its temp files when the request ends.
 
 ### One-Way vs ReAct Execution
 
