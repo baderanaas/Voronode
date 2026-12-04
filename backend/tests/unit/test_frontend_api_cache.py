@@ -180,14 +180,42 @@ def test_logout_clears_tokens_and_cache(sessions):
     activate("a")
     client = _client("token-a", [])
     client.list_workflows()
-    state = {"token": "token-a", "api": client, "chat_messages": [1], "username": "alice"}
+    state = {
+        "token": "token-a",
+        "api": client,
+        "chat_messages": [1],
+        "username": "alice",
+        "current_conversation_id": "conv-a",
+        "conversations": [2],
+    }
 
     logout(state)
 
-    assert state["token"] is None
+    assert state == {
+        "token": None,
+        "api": client,
+        "chat_messages": [],
+        "current_conversation_id": None,
+        "conversations": [],
+    }
     assert client.token is None
-    assert state["chat_messages"] == []
     assert api_module._SESSION_CACHE_KEY not in store["a"]
+
+
+def test_logout_drops_pending_stream_and_session_id(sessions):
+    """An interrupted stream cannot be replayed under the next user's token."""
+    _, activate = sessions
+    activate("a")
+    state = {
+        "token": "token-a",
+        "pending_input": {"user_input": "secret", "pending_files": [], "conversation_id": "c"},
+        "session_id": "session_a",
+    }
+
+    logout(state)
+
+    assert "pending_input" not in state
+    assert "session_id" not in state
 
 
 def test_login_clears_cache_and_conversation_state(sessions):
@@ -195,7 +223,12 @@ def test_login_clears_cache_and_conversation_state(sessions):
     store, activate = sessions
     activate("a")
     _client("token-a", []).list_workflows()
-    state = {"chat_messages": [1], "conversations": [2]}
+    state = {
+        "chat_messages": [1],
+        "conversations": [2],
+        "pending_input": {"user_input": "from alice", "pending_files": [], "conversation_id": "c"},
+        "session_id": "session_a",
+    }
 
     login(state, "token-b", "bob")
 

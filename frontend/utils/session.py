@@ -2,7 +2,13 @@
 
 from .api_client import APIClient
 
-_CONVERSATION_KEYS = ("chat_messages", "current_conversation_id", "conversations")
+_CONVERSATION_KEYS = (
+    "chat_messages",
+    "current_conversation_id",
+    "conversations",
+    "pending_input",
+    "session_id",
+)
 
 
 def login(session_state, token: str, username: str) -> None:
@@ -24,4 +30,6 @@ def logout(session_state) -> None:
     session_state["chat_messages"] = []
     session_state["current_conversation_id"] = None
     session_state["conversations"] = []
+    session_state.pop("pending_input", None)
+    session_state.pop("session_id", None)
     APIClient.clear_user_data()

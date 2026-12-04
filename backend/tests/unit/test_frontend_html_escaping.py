@@ -17,10 +17,21 @@ def _rendered_html(module, render, *args, **kwargs):
 
 
 def test_escape_html_neutralises_markup_and_blank_lines():
-    out = escape_html('a "b" <script>\n\n<img onerror=x>')
+    out = escape_html('a "b" <script>\n\n<img onerror=x>\r\rend')
     assert "<" not in out.replace("<br>", "")
     assert "&quot;b&quot;" in out
     assert "\n" not in out
+    assert "\r" not in out
+    assert out.endswith("<br><br>end")
+
+
+@pytest.mark.parametrize("text", ["[x](https://evil)", "![](http://p)", "<https://evil>"])
+def test_escape_html_neutralises_markdown_links_and_images(text):
+    out = escape_html(text)
+    for char in "[]()!<>:":
+        assert char not in out.replace("&#", "").replace(";", "")
+    assert "](" not in out
+    assert "http" in out
 
 
 @pytest.mark.parametrize("compact", [True, False])
