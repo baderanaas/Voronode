@@ -52,6 +52,7 @@ with tab_login:
                 st.session_state.pop("chat_messages", None)
                 st.session_state.pop("current_conversation_id", None)
                 st.session_state.pop("conversations", None)
+                APIClient.clear_user_data()
                 st.rerun()
             except Exception as e:
                 logger.error("login_failed", error=e, username=username)
@@ -82,6 +83,7 @@ with tab_register:
                 st.session_state.pop("chat_messages", None)
                 st.session_state.pop("current_conversation_id", None)
                 st.session_state.pop("conversations", None)
+                APIClient.clear_user_data()
                 st.rerun()
             except Exception as e:
                 logger.error("register_failed", error=e, username=new_username)

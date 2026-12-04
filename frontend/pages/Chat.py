@@ -102,6 +102,7 @@ with st.sidebar:
         st.session_state.chat_messages = []
         st.session_state.current_conversation_id = None
         st.session_state.conversations = []
+        APIClient.clear_user_data()
         st.rerun()
 
     st.markdown("### 💬 Conversations")
