@@ -75,7 +75,8 @@ uv sync
 ### 3. Start databases
 
 ```bash
-cd docker && docker-compose up -d && cd ..
+# NEO4J_PASSWORD comes from the project .env
+docker compose -f docker/docker-compose.yml --env-file .env up -d
 ```
 
 ### 4. Initialize schemas
@@ -129,7 +130,7 @@ TAVILY_API_KEY=tvly-xxx       # optional, enables web search
 DATABASE_URL=postgresql://postgres:postgres@localhost:5432/voronode
 NEO4J_URI=bolt://localhost:7687
 NEO4J_USER=neo4j
-NEO4J_PASSWORD=voronode123
+NEO4J_PASSWORD=<choose-a-password>   # required; docker compose uses it too
 CHROMADB_HOST=localhost
 CHROMADB_PORT=8000
 
@@ -142,8 +143,8 @@ ENABLE_COMPLIANCE_AUDIT=true
 COMPLIANCE_PRICE_TOLERANCE_PERCENT=0.05
 COMPLIANCE_RETENTION_TOLERANCE_PERCENT=0.01
 
-# JWT auth
-JWT_SECRET_KEY=change-me-in-production
+# JWT auth (required, 32+ chars): python -c "import secrets; print(secrets.token_urlsafe(48))"
+JWT_SECRET_KEY=<random-48-char-string>
 JWT_ALGORITHM=HS256
 JWT_EXPIRY_MINUTES=1440
 
@@ -433,7 +434,7 @@ workflow_states (document_id TEXT, user_id TEXT, status TEXT, paused BOOLEAN, ri
 # Verify DATABASE_URL is set correctly in .env
 uv run python -c "import psycopg; psycopg.connect('$DATABASE_URL'); print('OK')"
 
-cd docker && docker-compose restart
+docker compose -f docker/docker-compose.yml --env-file .env restart
 docker logs voronode-neo4j
 docker logs voronode-chromadb
 ```

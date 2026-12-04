@@ -261,7 +261,7 @@ az containerapp update --name ca-backend-voronode --resource-group rg-voronode-d
 `docker/docker-compose.yml` is **not used in this deployment**. It exists only for local development — it starts Neo4j and ChromaDB on your machine so you can run the backend and frontend locally without Azure:
 
 ```bash
-docker compose -f docker/docker-compose.yml up -d
+docker compose -f docker/docker-compose.yml --env-file .env up -d
 uv run uvicorn backend.api.main:app --reload
 streamlit run frontend/app.py
 ```
@@ -303,7 +303,7 @@ Differences when `target = "floci"`:
 |----------|-----------|
 | `azurerm_storage_share` ×4 and the ACI volume mounts | Skipped (floci-az has no Azure Files) |
 | `azurerm_application_insights` | Skipped; `app_insights_connection_string` output is null |
-| Container Apps / Container Instances | Recorded by the emulator but mocked: no containers run and IPs are placeholders. Run the app locally with `docker compose` instead |
+| Container Apps / Container Instances | Recorded by the emulator but mocked: no containers run and IPs are placeholders. Run the app locally with `docker compose -f docker/docker-compose.yml --env-file .env up -d` instead |
 | Role assignments | Stored, not enforced |
 
 Emulator data is in memory and is lost when the `voronode-floci-az` container stops.

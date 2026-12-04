@@ -33,7 +33,12 @@ $flociDir = Join-Path $tfDir "floci"
 
 $running = docker ps --filter "name=^voronode-floci-az$" --format "{{.Names}}"
 if (-not $running) {
+    $savedNeo4jPassword = $env:NEO4J_PASSWORD
+    if (-not $env:NEO4J_PASSWORD) {
+        $env:NEO4J_PASSWORD = "unused-by-floci"
+    }
     docker compose -f $compose --profile floci up -d floci-az
+    $env:NEO4J_PASSWORD = $savedNeo4jPassword
     if ($LASTEXITCODE -ne 0) {
         Write-Error "Could not start floci-az (docker compose exit $LASTEXITCODE). Is Docker running?"
         exit 1
