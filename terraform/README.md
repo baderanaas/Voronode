@@ -278,3 +278,32 @@ In Azure, Neo4j and ChromaDB are replaced by the Container Instances in `databas
 - **Secrets** are stored in Key Vault and referenced by the backend Container App via managed identity — they never appear in plain text in the Container App config.
 - **Postgres** (Neon) is used for all structured state: users, conversations, messages, workflow states, and LangGraph checkpoints. The connection string is stored in Key Vault and injected as `DATABASE_URL`. Data persists across container restarts.
 - If ACI IPs change after a redeploy, run `terraform apply` to update the backend env vars automatically.
+
+## Local emulation with floci-az (no Azure account)
+
+[floci-az](https://github.com/floci-io/floci-az) emulates the Azure management plane, Key Vault, Storage and ACR locally. The same `.tf` files run against it with `target = "floci"`.
+
+```powershell
+.\scripts\floci.ps1 plan
+.\scripts\floci.ps1 apply -auto-approve
+.\scripts\floci.ps1 output
+.\scripts\floci.ps1 destroy -auto-approve
+```
+
+The script starts the `floci-az` service (`docker compose --profile floci`) and runs Terraform in a throwaway `hashicorp/terraform` container that shares the emulator's network. The emulator's TLS certificate, the `*.vault.azure.net` / `*.core.windows.net` host entries and port 443 exist only inside that container, so nothing on your machine (trust store, hosts file) changes.
+
+Isolation from the real deployment:
+
+- `scripts/floci.ps1` copies only `terraform/*.tf` and `terraform/floci/floci.tfvars` (dummy values) into a temporary staging directory and mounts that; the real `terraform.tfvars` and `terraform.tfstate` never enter the container.
+- State lives in `terraform/floci/terraform.tfstate`, separate from `terraform/terraform.tfstate`.
+
+Differences when `target = "floci"`:
+
+| Resource | Behaviour |
+|----------|-----------|
+| `azurerm_storage_share` ×4 and the ACI volume mounts | Skipped (floci-az has no Azure Files) |
+| `azurerm_application_insights` | Skipped; `app_insights_connection_string` output is null |
+| Container Apps / Container Instances | Recorded by the emulator but mocked: no containers run and IPs are placeholders. Run the app locally with `docker compose` instead |
+| Role assignments | Stored, not enforced |
+
+Emulator data is in memory and is lost when the `voronode-floci-az` container stops.

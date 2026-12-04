@@ -4,6 +4,23 @@ variable "project_name" {
   default     = "voronode"
 }
 
+variable "target" {
+  description = "Where to deploy: \"azure\" (real subscription) or \"floci\" (local floci-az emulator)"
+  type        = string
+  default     = "azure"
+
+  validation {
+    condition     = contains(["azure", "floci"], var.target)
+    error_message = "target must be \"azure\" or \"floci\"."
+  }
+}
+
+variable "floci_endpoint" {
+  description = "host:port of the floci-az emulator (used only when target = \"floci\")"
+  type        = string
+  default     = "localhost:4577"
+}
+
 variable "location" {
   description = "Azure region for all resources"
   type        = string

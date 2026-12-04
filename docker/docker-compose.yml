@@ -32,6 +32,16 @@ services:
       - IS_PERSISTENT=TRUE
       - ANONYMIZED_TELEMETRY=FALSE
 
+  floci-az:
+    image: floci/floci-az:0.18.0
+    container_name: voronode-floci-az
+    profiles: ["floci"]
+    ports:
+      - "127.0.0.1:4577:4577"
+    environment:
+      - FLOCI_AZ_TLS_ENABLED=true
+      - FLOCI_AZ_SERVICES_ACR_MOCKED=true
+
 volumes:
   neo4j_data:
   neo4j_logs:
