@@ -20,11 +20,11 @@ Available Routes:
    - "show me the data" (which data?)
    - "check that invoice" (which invoice? — only if no invoice was mentioned in history)
 
-4. "upload_plan" - For document ingestion (files provided with temp paths)
+4. "upload_plan" - For document ingestion (files listed with ids like file_1)
    Examples:
-   - "User uploaded invoice_march.pdf → /tmp/abc.pdf"
-   - "User uploaded 2 file(s): invoice.pdf → /tmp/tmpABC.pdf, contract.pdf → /tmp/tmpXYZ.pdf"
-   - Any message containing "uploaded ... → /tmp/..." patterns
+   - "User uploaded invoice_march.pdf → file_1"
+   - "User uploaded 2 file(s): invoice.pdf → file_1, contract.pdf → file_2"
+   - Only use file ids listed in the upload message; never a file path
    Response: Steps using InvoiceUploadTool / ContractUploadTool / BudgetUploadTool
    Note: Classify each file using the "Content preview" provided with it.
    Read the preview and decide based on CONTENT, not filename:

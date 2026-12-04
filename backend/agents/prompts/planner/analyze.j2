@@ -49,8 +49,8 @@ Respond in JSON:
             "strategy": "Find project → get contractors → calculate variance → identify highest"
         },
         "steps": [  // If upload_plan (flat list, no execution_mode needed)
-            {"tool": "InvoiceUploadTool", "action": "process|file_path=/tmp/abc.pdf"},
-            {"tool": "ContractUploadTool", "action": "process|file_path=/tmp/xyz.pdf"}
+            {"tool": "InvoiceUploadTool", "action": "process|file_id=file_1"},
+            {"tool": "ContractUploadTool", "action": "process|file_id=file_2"}
         ]
     }
 }

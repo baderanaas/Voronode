@@ -199,6 +199,7 @@ def upload_agent_node(state: ConversationState) -> ConversationState:
         plan=plan,
         user_query=state["user_query"],
         user_id=_require_user_id(state),
+        uploaded_files=state.get("uploaded_files") or {},
     )
 
     state["execution_results"] = results

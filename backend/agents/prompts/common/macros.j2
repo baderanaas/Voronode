@@ -52,11 +52,11 @@ Validation Criteria:
 {% macro upload_tool_list() %}
 Upload Tools (use only with upload_plan route):
 - InvoiceUploadTool: Extract and store a PDF invoice
-  * action: process|file_path=<path>
+  * action: process|file_id=file_1  (use the id listed next to the file)
 - ContractUploadTool: Extract and store a PDF contract
-  * action: process|file_path=<path>
+  * action: process|file_id=file_1  (use the id listed next to the file)
 - BudgetUploadTool: Extract and store an Excel/CSV budget
-  * action: process|file_path=<path>
+  * action: process|file_id=file_1  (use the id listed next to the file)
 {% endmacro %}
 
 {# Macro: Execution modes explanation #}

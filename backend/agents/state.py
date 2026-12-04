@@ -17,7 +17,14 @@ class ConversationState(TypedDict, total=False):
 
     # ===== User Identity =====
     user_id: str
-    """User identifier for data scoping. Defaults to 'default_user' until auth is added."""
+    """Authenticated user identifier for data scoping. Required; there is no default."""
+
+    uploaded_files: Dict[str, str]
+    """
+    Files saved by the chat route for this request, keyed by opaque id (file_1, ...).
+    The LLM only ever sees the ids; upload tools resolve them here, so a prompt
+    cannot point a tool at an arbitrary server path.
+    """
 
     # ===== User Input =====
     user_query: str

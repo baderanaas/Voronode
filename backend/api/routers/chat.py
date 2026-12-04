@@ -42,6 +42,8 @@ async def chat(
     original_message = message
 
     temp_paths: list[str] = []
+
+    uploaded_files: dict[str, str] = {}
     uploaded_filenames: list[str] = []
     upload_summary = ""
     prompt_intent = ""
@@ -83,7 +85,9 @@ async def chat(
                     tmp_path = tmp.name
                 temp_paths.append(tmp_path)
                 uploaded_filenames.append(uploaded_file.filename)
-                file_descriptions.append(f"- {uploaded_file.filename} → {tmp_path}")
+                file_id = f"file_{len(temp_paths)}"
+                uploaded_files[file_id] = tmp_path
+                file_descriptions.append(f"- {uploaded_file.filename} → {file_id}")
                 logger.debug(
                     "chat_upload_temp_saved",
                     filename=uploaded_file.filename,
@@ -113,6 +117,7 @@ async def chat(
                 "completed_steps": [],
                 "react_max_steps": 5,
                 "user_id": user_id,
+                "uploaded_files": uploaded_files,
             }
             config = {"configurable": {"thread_id": session_id or "upload_default"}}
             final_upload_state = graph.invoke(upload_state, config)
@@ -308,6 +313,7 @@ async def chat_stream(
     async def generate_events():
         start_time = time.time()
         temp_paths: list[str] = []
+        uploaded_files: dict[str, str] = {}
         upload_summary = ""
         upload_display_data = None
         upload_display_format = "text"
@@ -371,7 +377,9 @@ async def chat_stream(
                         tmp_path = tmp.name
                     temp_paths.append(tmp_path)
                     uploaded_filenames.append(uploaded_file.filename)
-                    file_descriptions.append(f"- {uploaded_file.filename} → {tmp_path}")
+                    file_id = f"file_{len(temp_paths)}"
+                    uploaded_files[file_id] = tmp_path
+                    file_descriptions.append(f"- {uploaded_file.filename} → {file_id}")
                     logger.debug(
                         "chat_stream_temp_saved",
                         filename=uploaded_file.filename,
@@ -401,6 +409,7 @@ async def chat_stream(
                     "completed_steps": [],
                     "react_max_steps": 5,
                     "user_id": user_id,
+                    "uploaded_files": uploaded_files,
                 }
                 upload_config = {
                     "configurable": {"thread_id": f"{session_id or 'stream'}_upload"}
