@@ -6,20 +6,73 @@ Executes tools according to plans from PlannerAgent. Supports two execution mode
 - react: Execute single step at a time with dynamic planning (for complex queries)
 
 Enhanced with:
-- Circuit breaker pattern for failing tools
+- Circuit breaker pattern for failing tools. Breakers are shared by all
+  users, so only INFRASTRUCTURE_ERRORS (a dependency is down) count as
+  failures; errors caused by one user's input never block a tool for others
 - Timeout handling for long-running tools
 - User-friendly error messages
 - Graceful degradation
 """
 
 from backend.core.logging import get_logger
+import threading
 import time
-from typing import Dict, Any, List, Optional
+from typing import Callable, Dict, Any, List, Optional
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
+
+import httpx
+from neo4j.exceptions import ServiceUnavailable, SessionExpired
 
 from backend.core.circuit_breaker import ToolCircuitBreakerManager, CircuitOpenError
 
 logger = get_logger(__name__)
+
+INFRASTRUCTURE_ERRORS = (
+    ConnectionError,
+    TimeoutError,
+    ServiceUnavailable,
+    SessionExpired,
+    httpx.TransportError,
+)
+
+
+def _tool_factory(module: str, name: str) -> Callable[[], Any]:
+    def build():
+        import importlib
+
+        return getattr(importlib.import_module(f"backend.agents.tools.{module}"), name)()
+
+    return build
+
+
+TOOL_FACTORIES: Dict[str, Callable[[], Any]] = {
+    "CypherQueryTool": _tool_factory("cypher_query_tool", "CypherQueryTool"),
+    "VectorSearchTool": _tool_factory("vector_search_tool", "VectorSearchTool"),
+    "CalculatorTool": _tool_factory("calculator_tool", "CalculatorTool"),
+    "GraphExplorerTool": _tool_factory("graph_explorer_tool", "GraphExplorerTool"),
+    "ComplianceCheckTool": _tool_factory("compliance_check_tool", "ComplianceCheckTool"),
+    "DateTimeTool": _tool_factory("datetime_tool", "DateTimeTool"),
+    "WebSearchTool": _tool_factory("web_search_tool", "WebSearchTool"),
+    "PythonREPLTool": _tool_factory("python_repl_tool", "PythonREPLTool"),
+}
+
+_shared_executor: Optional["ExecutorAgent"] = None
+_shared_executor_lock = threading.Lock()
+
+
+def get_shared_executor() -> "ExecutorAgent":
+    """The process-wide ExecutorAgent.
+
+    Reusing it keeps tool clients (Neo4j drivers, HTTP clients) and circuit
+    breaker state across requests instead of rebuilding them on every call.
+    Tools hold no per-request state; each call passes user_id explicitly.
+    """
+    global _shared_executor
+    if _shared_executor is None:
+        with _shared_executor_lock:
+            if _shared_executor is None:
+                _shared_executor = ExecutorAgent()
+    return _shared_executor
 
 
 class ExecutorAgent:
@@ -52,79 +105,32 @@ class ExecutorAgent:
         self.circuit_breaker_manager = ToolCircuitBreakerManager(
             failure_threshold=circuit_breaker_threshold,
             timeout=circuit_breaker_timeout,
+            expected_exception=INFRASTRUCTURE_ERRORS,
         )
-        self._executor = ThreadPoolExecutor(max_workers=5)
+        self._tools_lock = threading.Lock()
         self._initialize_tools()
 
     def _initialize_tools(self):
+        """Build every tool that can be built now.
+
+        A tool whose construction fails (for example ChromaDB is down) is not
+        cached; _get_tool tries again on the next call that needs it.
         """
-        Initialize all tools.
+        for name in TOOL_FACTORIES:
+            self._get_tool(name)
 
-        Tools are loaded lazily and will be properly implemented in Tasks #14-15.
-        For now, we create placeholders that will be replaced with actual implementations.
-        """
-        # Import tools (will be implemented in later tasks)
+    def _get_tool(self, tool_name: str) -> Optional[Any]:
+        """The cached tool, built on first use; None if unknown or not buildable."""
+        tool = self.tools.get(tool_name)
+        if tool is not None or tool_name not in TOOL_FACTORIES:
+            return tool
         try:
-            from backend.agents.tools.cypher_query_tool import CypherQueryTool
-            self.tools["CypherQueryTool"] = CypherQueryTool()
-        except ImportError:
-            self.tools["CypherQueryTool"] = self._create_placeholder_tool("CypherQueryTool")
-
-        try:
-            from backend.agents.tools.vector_search_tool import VectorSearchTool
-            self.tools["VectorSearchTool"] = VectorSearchTool()
-        except ImportError:
-            self.tools["VectorSearchTool"] = self._create_placeholder_tool("VectorSearchTool")
-
-        try:
-            from backend.agents.tools.calculator_tool import CalculatorTool
-            self.tools["CalculatorTool"] = CalculatorTool()
-        except ImportError:
-            self.tools["CalculatorTool"] = self._create_placeholder_tool("CalculatorTool")
-
-        try:
-            from backend.agents.tools.graph_explorer_tool import GraphExplorerTool
-            self.tools["GraphExplorerTool"] = GraphExplorerTool()
-        except ImportError:
-            self.tools["GraphExplorerTool"] = self._create_placeholder_tool("GraphExplorerTool")
-
-        try:
-            from backend.agents.tools.compliance_check_tool import ComplianceCheckTool
-            self.tools["ComplianceCheckTool"] = ComplianceCheckTool()
-        except ImportError:
-            self.tools["ComplianceCheckTool"] = self._create_placeholder_tool("ComplianceCheckTool")
-
-        try:
-            from backend.agents.tools.datetime_tool import DateTimeTool
-            self.tools["DateTimeTool"] = DateTimeTool()
-        except ImportError:
-            self.tools["DateTimeTool"] = self._create_placeholder_tool("DateTimeTool")
-
-        try:
-            from backend.agents.tools.web_search_tool import WebSearchTool
-            self.tools["WebSearchTool"] = WebSearchTool()
-        except ImportError:
-            self.tools["WebSearchTool"] = self._create_placeholder_tool("WebSearchTool")
-
-        try:
-            from backend.agents.tools.python_repl_tool import PythonREPLTool
-            self.tools["PythonREPLTool"] = PythonREPLTool()
-        except ImportError:
-            self.tools["PythonREPLTool"] = self._create_placeholder_tool("PythonREPLTool")
-
-    def _create_placeholder_tool(self, tool_name: str):
-        """Create a placeholder tool for tools not yet implemented."""
-        class PlaceholderTool:
-            def __init__(self, name):
-                self.name = name
-
-            def run(self, **kwargs):
-                return {
-                    "error": f"{self.name} not yet implemented",
-                    "status": "placeholder"
-                }
-
-        return PlaceholderTool(tool_name)
+            built = TOOL_FACTORIES[tool_name]()
+        except Exception as e:
+            logger.warning("tool_init_failed", tool=tool_name, error=str(e))
+            return None
+        with self._tools_lock:
+            return self.tools.setdefault(tool_name, built)
 
     def _execute_tool_with_protection(
         self,
@@ -160,8 +166,12 @@ class ExecutorAgent:
                 return tool.run(**kwargs)
 
             # Execute with timeout using ThreadPoolExecutor
-            future = self._executor.submit(breaker.call, run_tool)
-            result = future.result(timeout=self.tool_timeout)
+            pool = ThreadPoolExecutor(max_workers=1)
+            try:
+                future = pool.submit(breaker.call, run_tool)
+                result = future.result(timeout=self.tool_timeout)
+            finally:
+                pool.shutdown(wait=False)
 
             return {
                 "result": result,
@@ -306,7 +316,7 @@ class ExecutorAgent:
             logger.debug("executor_step", step=idx + 1, tool=tool_name)
 
             # Get tool
-            tool = self.tools.get(tool_name)
+            tool = self._get_tool(tool_name)
             if not tool:
                 results.append({
                     "step": idx + 1,
@@ -409,7 +419,7 @@ class ExecutorAgent:
         logger.debug("executor_react_step", tool=tool_name, action=action[:50])
 
         # Get tool
-        tool = self.tools.get(tool_name)
+        tool = self._get_tool(tool_name)
         if not tool:
             return {
                 "tool": tool_name,

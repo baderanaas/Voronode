@@ -28,7 +28,7 @@ def _state(**extra):
 
 
 def test_executor_node_refuses_state_without_user_id():
-    with patch.object(orchestrator, "ExecutorAgent"):
+    with patch.object(orchestrator, "get_shared_executor"):
         with pytest.raises(ValueError):
             orchestrator.executor_node(_state())
 
@@ -36,7 +36,7 @@ def test_executor_node_refuses_state_without_user_id():
 def test_executor_node_passes_user_id_through():
     executor = Mock()
     executor.execute_one_way.return_value = {"results": []}
-    with patch.object(orchestrator, "ExecutorAgent", return_value=executor):
+    with patch.object(orchestrator, "get_shared_executor", return_value=executor):
         orchestrator.executor_node(_state(user_id="user-a"))
     assert executor.execute_one_way.call_args.kwargs["user_id"] == "user-a"
 

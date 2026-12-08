@@ -12,7 +12,7 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from backend.agents.state import ConversationState
 from backend.agents.planner_agent import PlannerAgent
-from backend.agents.executor_agent import ExecutorAgent
+from backend.agents.executor_agent import get_shared_executor
 from backend.agents.upload_agent import UploadAgent
 from backend.agents.validator_agent import ValidatorAgent
 from backend.agents.responder_agent import ResponderAgent
@@ -109,7 +109,7 @@ def executor_node(state: ConversationState) -> ConversationState:
     - One-way execution (all steps at once)
     - ReAct step execution (single step)
     """
-    executor = ExecutorAgent()
+    executor = get_shared_executor()
 
     execution_mode = state.get("execution_mode", "one_way")
 
