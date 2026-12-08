@@ -36,7 +36,7 @@ def _node_get(node, key: str, default=None):
 
 
 @router.get("/dashboard")
-async def get_analytics_dashboard(
+def get_analytics_dashboard(
     current_user: dict = Depends(get_current_user),
 ):
     """

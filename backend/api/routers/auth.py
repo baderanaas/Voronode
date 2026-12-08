@@ -12,7 +12,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post("/register", response_model=UserResponse, status_code=201)
-async def register(body: RegisterRequest):
+def register(body: RegisterRequest):
     """Register a new user account and return a JWT access token."""
     if len(body.username) < 3:
         raise HTTPException(
@@ -34,7 +34,7 @@ async def register(body: RegisterRequest):
 
 
 @router.post("/login", response_model=LoginResponse)
-async def login(form: OAuth2PasswordRequestForm = Depends()):
+def login(form: OAuth2PasswordRequestForm = Depends()):
     """Authenticate with username + password and return a JWT."""
     store = UserStore()
     user = store.get_by_username(form.username)
@@ -49,6 +49,6 @@ async def login(form: OAuth2PasswordRequestForm = Depends()):
 
 
 @router.get("/me", response_model=UserResponse)
-async def me(current_user: dict = Depends(get_current_user)):
+def me(current_user: dict = Depends(get_current_user)):
     """Return the currently authenticated user."""
     return UserResponse(id=current_user["id"], username=current_user["username"])

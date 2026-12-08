@@ -1,5 +1,6 @@
 """Workflow management endpoints."""
 
+import threading
 from typing import List, Optional
 
 from backend.core.logging import get_logger
@@ -19,17 +20,19 @@ router = APIRouter(prefix="/workflows", tags=["workflows"])
 logger = get_logger(__name__)
 
 _workflow_manager: WorkflowManager | None = None
+_workflow_manager_lock = threading.Lock()
 
 
 def get_workflow_manager() -> WorkflowManager:
     global _workflow_manager
-    if _workflow_manager is None:
-        _workflow_manager = WorkflowManager()
-    return _workflow_manager
+    with _workflow_manager_lock:
+        if _workflow_manager is None:
+            _workflow_manager = WorkflowManager()
+        return _workflow_manager
 
 
 @router.get("/quarantined", response_model=List[QuarantinedWorkflowResponse])
-async def get_quarantined_workflows(current_user: dict = Depends(get_current_user)):
+def get_quarantined_workflows(current_user: dict = Depends(get_current_user)):
     """Get all workflows awaiting human review."""
     user_id = current_user["id"]
     logger.debug("quarantined_workflows_requested", user_id=user_id)
@@ -61,7 +64,7 @@ async def get_quarantined_workflows(current_user: dict = Depends(get_current_use
 
 
 @router.post("/{document_id}/resume", response_model=InvoiceUploadResponse)
-async def resume_workflow(
+def resume_workflow(
     document_id: str,
     request: WorkflowResumeRequest,
     current_user: dict = Depends(get_current_user),
@@ -113,7 +116,7 @@ async def resume_workflow(
 
 
 @router.get("/{document_id}/status", response_model=WorkflowStatusResponse)
-async def get_workflow_status(
+def get_workflow_status(
     document_id: str, current_user: dict = Depends(get_current_user)
 ):
     """Get current workflow status."""
@@ -143,7 +146,7 @@ async def get_workflow_status(
 
 
 @router.get("")
-async def list_workflows(
+def list_workflows(
     status: Optional[str] = None,
     limit: int = 100,
     current_user: dict = Depends(get_current_user),
@@ -161,7 +164,7 @@ async def list_workflows(
 
 
 @router.get("/{workflow_id}")
-async def get_workflow(
+def get_workflow(
     workflow_id: str, current_user: dict = Depends(get_current_user)
 ):
     """Get detailed workflow information by ID."""

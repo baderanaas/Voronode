@@ -1,6 +1,7 @@
 """Singleton Mem0 client — extracts and retrieves facts across conversations."""
 
 import asyncio
+import threading
 
 from mem0 import Memory
 from backend.core.logging import get_logger
@@ -11,6 +12,7 @@ logger = get_logger(__name__)
 
 _FAILED = object()  # sentinel: init was attempted but failed
 _instance = None
+_init_lock = threading.Lock()
 
 
 
@@ -24,37 +26,38 @@ class Mem0Client:
 
     def __init__(self):
         global _instance
-        if _instance is None:
-            config = {
-                "llm": {
-                    "provider": "openai",
-                    "config": {
-                        "model": settings.openai_chat_model,
-                        "temperature": 0.1,
-                        "api_key": settings.openai_api_key,
+        with _init_lock:
+            if _instance is None:
+                config = {
+                    "llm": {
+                        "provider": "openai",
+                        "config": {
+                            "model": settings.openai_chat_model,
+                            "temperature": 0.1,
+                            "api_key": settings.openai_api_key,
+                        },
                     },
-                },
-                "embedder": {
-                    "provider": "openai",
-                    "config": {
-                        "model": settings.openai_embedding_model,
-                        "api_key": settings.openai_api_key,
+                    "embedder": {
+                        "provider": "openai",
+                        "config": {
+                            "model": settings.openai_embedding_model,
+                            "api_key": settings.openai_api_key,
+                        },
                     },
-                },
-                "vector_store": {
-                    "provider": "chroma",
-                    "config": {
-                        "host": settings.chromadb_host,
-                        "port": settings.chromadb_port,
-                        "collection_name": "memories",
+                    "vector_store": {
+                        "provider": "chroma",
+                        "config": {
+                            "host": settings.chromadb_host,
+                            "port": settings.chromadb_port,
+                            "collection_name": "memories",
+                        },
                     },
-                },
-            }
-            try:
-                _instance = Memory.from_config(config)
-            except Exception as exc:
-                logger.error("mem0_init_failed", error=str(exc))
-                _instance = _FAILED
+                }
+                try:
+                    _instance = Memory.from_config(config)
+                except Exception as exc:
+                    logger.error("mem0_init_failed", error=str(exc))
+                    _instance = _FAILED
 
         self._memory = _instance if _instance is not _FAILED else None
 

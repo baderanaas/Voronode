@@ -63,7 +63,7 @@ class NamedQueryRequest(BaseModel):
 
 
 @router.get("/stats")
-async def get_graph_stats(current_user: dict = Depends(get_current_user)):
+def get_graph_stats(current_user: dict = Depends(get_current_user)):
     """Get Neo4j graph database statistics scoped to the current user."""
     user_id = current_user["id"]
 
@@ -147,13 +147,13 @@ async def get_graph_stats(current_user: dict = Depends(get_current_user)):
 
 
 @router.get("/queries")
-async def list_named_queries(_: dict = Depends(get_current_user)):
+def list_named_queries(_: dict = Depends(get_current_user)):
     """List the names of the queries POST /graph/query accepts."""
     return {"queries": list(NAMED_QUERIES)}
 
 
 @router.post("/query")
-async def query_graph(
+def query_graph(
     body: NamedQueryRequest, current_user: dict = Depends(get_current_user)
 ):
     """

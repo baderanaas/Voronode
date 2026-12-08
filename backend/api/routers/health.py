@@ -16,7 +16,7 @@ _chroma_client = ChromaDBClient()
 
 
 @router.get("/health", response_model=HealthResponse)
-async def health_check():
+def health_check():
     """Check service connectivity."""
     neo4j_client = Neo4jClient()
     services_status = {

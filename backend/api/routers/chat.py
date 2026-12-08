@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional
 from backend.core.logging import get_logger
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
+from fastapi.concurrency import iterate_in_threadpool, run_in_threadpool
 
 from backend.agents.orchestrator import create_multi_agent_graph
 from backend.api.schemas import ChatResponse, ChatStreamEvent
@@ -63,10 +64,10 @@ async def chat(
 
     # ── History + Mem0 context ────────────────────────────────────────────────
     _store = ConversationStore()
-    _require_owned_conversation(_store, conversation_id, user_id)
-    _mem0 = Mem0Client()
+    await run_in_threadpool(_require_owned_conversation, _store, conversation_id, user_id)
+    _mem0 = await run_in_threadpool(Mem0Client)
     history = (
-        _store.get_recent_messages(
+        await run_in_threadpool(_store.get_recent_messages,
             conversation_id, limit=settings.conversation_window_size, user_id=user_id
         )
         if conversation_id
@@ -89,9 +90,7 @@ async def chat(
                         detail=f"File '{uploaded_file.filename}' too large. "
                         f"Maximum size: {settings.api_upload_max_size} bytes",
                     )
-                with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-                    tmp.write(content)
-                    tmp_path = tmp.name
+                tmp_path = await run_in_threadpool(_write_temp_file, content, suffix)
                 temp_paths.append(tmp_path)
                 uploaded_filenames.append(uploaded_file.filename)
                 file_id = f"file_{len(temp_paths)}"
@@ -105,7 +104,7 @@ async def chat(
 
             file_previews = []
             for desc, tmp_path in zip(file_descriptions, temp_paths):
-                preview = _extract_file_preview(tmp_path)
+                preview = await run_in_threadpool(_extract_file_preview, tmp_path)
                 file_previews.append(
                     f"{desc}\n  Content preview: {preview}" if preview else desc
                 )
@@ -117,7 +116,7 @@ async def chat(
                 "Please identify and process each document."
             )
 
-            graph = create_multi_agent_graph()
+            graph = await run_in_threadpool(create_multi_agent_graph)
             upload_state = {
                 "user_query": upload_message,
                 "conversation_history": [],
@@ -129,7 +128,7 @@ async def chat(
                 "uploaded_files": uploaded_files,
             }
             config = {"configurable": {"thread_id": session_id or "upload_default"}}
-            final_upload_state = graph.invoke(upload_state, config)
+            final_upload_state = await run_in_threadpool(graph.invoke, upload_state, config)
             upload_summary = final_upload_state.get("final_response", "")
             upload_display_data = final_upload_state.get("display_data")
             upload_display_format = final_upload_state.get("display_format", "text")
@@ -150,11 +149,11 @@ async def chat(
                 # Persist file-only upload as a clean conversation turn
                 if conversation_id and uploaded_filenames and upload_summary:
                     synthetic_user = f"[Attached: {', '.join(uploaded_filenames)}]"
-                    _store.add_message(conversation_id, "user", synthetic_user, user_id=user_id)
-                    _store.add_message(conversation_id, "assistant", upload_summary, user_id=user_id)
-                    conv = _store.get_conversation(conversation_id, user_id=user_id)
+                    await run_in_threadpool(_store.add_message, conversation_id, "user", synthetic_user, user_id=user_id)
+                    await run_in_threadpool(_store.add_message, conversation_id, "assistant", upload_summary, user_id=user_id)
+                    conv = await run_in_threadpool(_store.get_conversation, conversation_id, user_id=user_id)
                     if conv and conv["title"] == "New conversation":
-                        _store.update_title(conversation_id, uploaded_filenames[0][:60], user_id=user_id)
+                        await run_in_threadpool(_store.update_title, conversation_id, uploaded_filenames[0][:60], user_id=user_id)
                     await _mem0.add_turn([
                         {"role": "user", "content": synthetic_user},
                         {"role": "assistant", "content": upload_summary},
@@ -187,7 +186,7 @@ async def chat(
 
         logger.info("chat_request_received", message=full_message[:100])
 
-        graph = create_multi_agent_graph()
+        graph = await run_in_threadpool(create_multi_agent_graph)
         initial_state = {
             "user_query": full_message,
             "conversation_history": history,
@@ -199,7 +198,7 @@ async def chat(
             "user_id": user_id,
         }
         config = {"configurable": {"thread_id": session_id or "default"}}
-        final_state = graph.invoke(initial_state, config)
+        final_state = await run_in_threadpool(graph.invoke, initial_state, config)
 
         route = final_state.get("route", "unknown")
 
@@ -236,11 +235,11 @@ async def chat(
                 # File-only upload that triggered second-phase chat via prompt_intent.
                 # Save the upload interaction (not the internal chat response).
                 synthetic_user = f"[Attached: {', '.join(uploaded_filenames)}]"
-                _store.add_message(conversation_id, "user", synthetic_user, user_id=user_id)
-                _store.add_message(conversation_id, "assistant", upload_summary, user_id=user_id)
-                conv = _store.get_conversation(conversation_id, user_id=user_id)
+                await run_in_threadpool(_store.add_message, conversation_id, "user", synthetic_user, user_id=user_id)
+                await run_in_threadpool(_store.add_message, conversation_id, "assistant", upload_summary, user_id=user_id)
+                conv = await run_in_threadpool(_store.get_conversation, conversation_id, user_id=user_id)
                 if conv and conv["title"] == "New conversation":
-                    _store.update_title(conversation_id, uploaded_filenames[0][:60], user_id=user_id)
+                    await run_in_threadpool(_store.update_title, conversation_id, uploaded_filenames[0][:60], user_id=user_id)
                 await _mem0.add_turn([
                     {"role": "user", "content": synthetic_user},
                     {"role": "assistant", "content": upload_summary},
@@ -248,12 +247,12 @@ async def chat(
             else:
                 # Normal text message (with or without files)
                 if original_message:
-                    _store.add_message(conversation_id, "user", original_message, user_id=user_id)
+                    await run_in_threadpool(_store.add_message, conversation_id, "user", original_message, user_id=user_id)
                 if response_text:
-                    _store.add_message(conversation_id, "assistant", response_text, user_id=user_id)
-                conv = _store.get_conversation(conversation_id, user_id=user_id)
+                    await run_in_threadpool(_store.add_message, conversation_id, "assistant", response_text, user_id=user_id)
+                conv = await run_in_threadpool(_store.get_conversation, conversation_id, user_id=user_id)
                 if conv and conv["title"] == "New conversation" and original_message:
-                    _store.update_title(conversation_id, original_message[:60].strip(), user_id=user_id)
+                    await run_in_threadpool(_store.update_title, conversation_id, original_message[:60].strip(), user_id=user_id)
                 if original_message and response_text:
                     await _mem0.add_turn([
                         {"role": "user", "content": original_message},
@@ -319,7 +318,7 @@ async def chat_stream(
 
     user_id = current_user["id"]
     store = ConversationStore()
-    _require_owned_conversation(store, conversation_id, user_id)
+    await run_in_threadpool(_require_owned_conversation, store, conversation_id, user_id)
 
     async def generate_events():
         start_time = time.time()
@@ -333,12 +332,12 @@ async def chat_stream(
         response_text = ""
 
         # ── History + Mem0 context ────────────────────────────────────────────
-        mem0 = Mem0Client()
+        mem0 = await run_in_threadpool(Mem0Client)
         original_message = message
         uploaded_filenames: list[str] = []
 
         history = (
-            store.get_recent_messages(
+            await run_in_threadpool(store.get_recent_messages,
                 conversation_id, limit=settings.conversation_window_size, user_id=user_id
             )
             if conversation_id
@@ -380,11 +379,7 @@ async def chat_stream(
                         )
                         yield f"data: {error_event.model_dump_json()}\n\n"
                         return
-                    with tempfile.NamedTemporaryFile(
-                        delete=False, suffix=suffix
-                    ) as tmp:
-                        tmp.write(content)
-                        tmp_path = tmp.name
+                    tmp_path = await run_in_threadpool(_write_temp_file, content, suffix)
                     temp_paths.append(tmp_path)
                     uploaded_filenames.append(uploaded_file.filename)
                     file_id = f"file_{len(temp_paths)}"
@@ -398,7 +393,7 @@ async def chat_stream(
 
                 file_previews = []
                 for desc, tmp_path in zip(file_descriptions, temp_paths):
-                    preview = _extract_file_preview(tmp_path)
+                    preview = await run_in_threadpool(_extract_file_preview, tmp_path)
                     file_previews.append(
                         f"{desc}\n  Content preview: {preview}" if preview else desc
                     )
@@ -410,7 +405,7 @@ async def chat_stream(
                     "Please identify and process each document."
                 )
 
-                upload_graph = create_multi_agent_graph()
+                upload_graph = await run_in_threadpool(create_multi_agent_graph)
                 upload_state = {
                     "user_query": upload_message,
                     "conversation_history": [],
@@ -425,7 +420,7 @@ async def chat_stream(
                     "configurable": {"thread_id": f"{session_id or 'stream'}_upload"}
                 }
 
-                for chunk in upload_graph.stream(upload_state, upload_config):
+                async for chunk in iterate_in_threadpool(upload_graph.stream(upload_state, upload_config)):
                     node_name = list(chunk.keys())[0]
                     state_update = chunk[node_name]
 
@@ -470,11 +465,11 @@ async def chat_stream(
                 # Persist file-only upload as a clean conversation turn
                 if conversation_id and uploaded_filenames and upload_summary:
                     synthetic_user = f"[Attached: {', '.join(uploaded_filenames)}]"
-                    store.add_message(conversation_id, "user", synthetic_user, user_id=user_id)
-                    store.add_message(conversation_id, "assistant", upload_summary, user_id=user_id)
-                    conv = store.get_conversation(conversation_id, user_id=user_id)
+                    await run_in_threadpool(store.add_message, conversation_id, "user", synthetic_user, user_id=user_id)
+                    await run_in_threadpool(store.add_message, conversation_id, "assistant", upload_summary, user_id=user_id)
+                    conv = await run_in_threadpool(store.get_conversation, conversation_id, user_id=user_id)
                     if conv and conv["title"] == "New conversation":
-                        store.update_title(conversation_id, uploaded_filenames[0][:60], user_id=user_id)
+                        await run_in_threadpool(store.update_title, conversation_id, uploaded_filenames[0][:60], user_id=user_id)
                     await mem0.add_turn([
                         {"role": "user", "content": synthetic_user},
                         {"role": "assistant", "content": upload_summary},
@@ -499,7 +494,7 @@ async def chat_stream(
 
             logger.info("chat_stream_chat_start", message=full_message[:100])
 
-            chat_graph = create_multi_agent_graph()
+            chat_graph = await run_in_threadpool(create_multi_agent_graph)
             initial_state = {
                 "user_query": full_message,
                 "conversation_history": history,
@@ -513,7 +508,7 @@ async def chat_stream(
             chat_config = {"configurable": {"thread_id": session_id or "default"}}
 
             phase_c_route = None
-            for chunk in chat_graph.stream(initial_state, chat_config):
+            async for chunk in iterate_in_threadpool(chat_graph.stream(initial_state, chat_config)):
                 node_name = list(chunk.keys())[0]
                 state_update = chunk[node_name]
 
@@ -557,11 +552,11 @@ async def chat_stream(
                     # File-only upload that triggered second-phase chat via prompt_intent.
                     # Save the upload interaction (not the internal chat response).
                     synthetic_user = f"[Attached: {', '.join(uploaded_filenames)}]"
-                    store.add_message(conversation_id, "user", synthetic_user, user_id=user_id)
-                    store.add_message(conversation_id, "assistant", upload_summary, user_id=user_id)
-                    conv = store.get_conversation(conversation_id, user_id=user_id)
+                    await run_in_threadpool(store.add_message, conversation_id, "user", synthetic_user, user_id=user_id)
+                    await run_in_threadpool(store.add_message, conversation_id, "assistant", upload_summary, user_id=user_id)
+                    conv = await run_in_threadpool(store.get_conversation, conversation_id, user_id=user_id)
                     if conv and conv["title"] == "New conversation":
-                        store.update_title(conversation_id, uploaded_filenames[0][:60], user_id=user_id)
+                        await run_in_threadpool(store.update_title, conversation_id, uploaded_filenames[0][:60], user_id=user_id)
                     await mem0.add_turn([
                         {"role": "user", "content": synthetic_user},
                         {"role": "assistant", "content": upload_summary},
@@ -569,12 +564,12 @@ async def chat_stream(
                 else:
                     # Normal text message (with or without files)
                     if original_message:
-                        store.add_message(conversation_id, "user", original_message, user_id=user_id)
+                        await run_in_threadpool(store.add_message, conversation_id, "user", original_message, user_id=user_id)
                     if response_text:
-                        store.add_message(conversation_id, "assistant", response_text, user_id=user_id)
-                    conv = store.get_conversation(conversation_id, user_id=user_id)
+                        await run_in_threadpool(store.add_message, conversation_id, "assistant", response_text, user_id=user_id)
+                    conv = await run_in_threadpool(store.get_conversation, conversation_id, user_id=user_id)
                     if conv and conv["title"] == "New conversation" and original_message:
-                        store.update_title(conversation_id, original_message[:60].strip(), user_id=user_id)
+                        await run_in_threadpool(store.update_title, conversation_id, original_message[:60].strip(), user_id=user_id)
                     if original_message and response_text:
                         await mem0.add_turn([
                             {"role": "user", "content": original_message},
@@ -714,6 +709,13 @@ def _create_event_data(
         }
 
     return None
+
+
+def _write_temp_file(content: bytes, suffix: str) -> str:
+    """Save an upload to a temp file and return its path."""
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+        tmp.write(content)
+        return tmp.name
 
 
 def _extract_file_preview(file_path: str, max_chars: int = 500) -> str:

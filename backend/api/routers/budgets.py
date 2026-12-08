@@ -22,7 +22,7 @@ _variance_cache = TTLCache(ttl=120)
 
 
 @router.get("/{budget_id}", response_model=BudgetDetailResponse)
-async def get_budget(budget_id: str, current_user: dict = Depends(get_current_user)):
+def get_budget(budget_id: str, current_user: dict = Depends(get_current_user)):
     """Get one of the current user's budgets by ID."""
     user_id = current_user["id"]
     cache_key = f"{user_id}:{budget_id}"
@@ -73,7 +73,7 @@ async def get_budget(budget_id: str, current_user: dict = Depends(get_current_us
 
 
 @router.get("/project/{project_id}")
-async def get_project_budgets(project_id: str, current_user: dict = Depends(get_current_user)):
+def get_project_budgets(project_id: str, current_user: dict = Depends(get_current_user)):
     """Get the current user's budgets for a project."""
     user_id = current_user["id"]
     cache_key = f"{user_id}:{project_id}"
@@ -98,7 +98,7 @@ async def get_project_budgets(project_id: str, current_user: dict = Depends(get_
 
 
 @router.get("/{budget_id}/variance", response_model=BudgetVarianceResponse)
-async def get_budget_variance(budget_id: str, current_user: dict = Depends(get_current_user)):
+def get_budget_variance(budget_id: str, current_user: dict = Depends(get_current_user)):
     """Calculate variance (budget vs actual spend) for one of the current user's budgets."""
     user_id = current_user["id"]
     cache_key = f"{user_id}:{budget_id}"
