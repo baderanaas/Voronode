@@ -270,3 +270,25 @@ def test_failed_insert_after_corrections_stays_quarantined():
 
     assert again["status"] == "quarantined"
     assert "Storing" not in again["pause_reason"]
+
+
+@pytest.mark.parametrize("insert, updated, failed", [
+    (RuntimeError("neo4j down"), False, True),
+    ("neo-1", True, False),
+])
+def test_insert_graph_node_records_whether_the_insert_failed(insert, updated, failed):
+    from backend.ingestion.pipeline import nodes
+
+    builder = MagicMock()
+    if isinstance(insert, Exception):
+        builder.insert_invoice.side_effect = insert
+    else:
+        builder.insert_invoice.return_value = insert
+    state = {"document_id": "doc-1", "user_id": "user-a", "extracted_data": {}}
+
+    with patch.object(nodes, "_dict_to_invoice", return_value=MagicMock()), \
+         patch.object(nodes, "GraphBuilder", return_value=builder):
+        update = nodes.insert_graph_node(state)
+
+    assert update["graph_updated"] is updated
+    assert update["graph_insert_failed"] is failed

@@ -77,7 +77,7 @@ END
 | `validate_invoice` | `extracted_data` | `anomalies[]`, `risk_level` | Pure Python checks |
 | `compliance_audit` | `extracted_data`, `contract_id` | `compliance_anomalies[]`, updated `risk_level` | Neo4j contract lookup |
 | `quarantine` | current state | `status=quarantined`, `paused=true` | Halts for human review |
-| `insert_graph` | `extracted_data`, `user_id` | `neo4j_id`, `graph_updated` | MERGE-based idempotent |
+| `insert_graph` | `extracted_data`, `user_id` | `neo4j_id`, `graph_updated`, `graph_insert_failed` | MERGE-based idempotent; a failure after review returns to `quarantine` |
 | `embed_vector` | `extracted_data` | — | Non-fatal; skipped if fails |
 | `finalize` | final state | `final_report`, `status=completed` | Saves Postgres checkpoint |
 | `error_handler` | `error` | `status=failed` | Critical failures, including a failed graph insert |
@@ -122,6 +122,7 @@ class WorkflowState(TypedDict):
 
     # Storage
     graph_updated: bool
+    graph_insert_failed: bool   # last insert attempt raised; reset on each resume
     neo4j_id: str | None
 
     # Audit
