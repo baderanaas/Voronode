@@ -7,7 +7,7 @@ from backend.core.config import settings
 from backend.core.db import open_pool, close_pool, init_db
 from voronode_logging import VoronodeLogger, CorrelationMiddleware, get_logger
 
-VoronodeLogger.configure("voronode-api", level=settings.log_level)
+VoronodeLogger.configure("voronode-api", level=settings.log_level, env=settings.env)
 
 logger = get_logger(__name__)
 

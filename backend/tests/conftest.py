@@ -1,6 +1,7 @@
 import os
 
 os.environ.setdefault("JWT_SECRET_KEY", "test-only-jwt-secret-" + "x" * 32)
+os.environ.setdefault("ENV", "development")
 
 import pytest
 from backend.graph.client import Neo4jClient

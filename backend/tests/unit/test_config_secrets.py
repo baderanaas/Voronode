@@ -33,7 +33,7 @@ def test_valid_settings_load():
     assert build().jwt_secret_key == STRONG_JWT
 
 
-@pytest.mark.parametrize("field", ["jwt_secret_key", "neo4j_password"])
+@pytest.mark.parametrize("field", ["jwt_secret_key", "neo4j_password", "database_url"])
 def test_secret_has_no_default(field):
     with pytest.raises(ValidationError, match=field):
         build(**{field: None})
@@ -65,7 +65,14 @@ def test_errors_never_echo_secret_values():
 
 
 def test_development_allows_local_docker_password():
-    assert build(neo4j_password="voronode123").neo4j_password == "voronode123"
+    assert build(env="development", neo4j_password="voronode123").neo4j_password == "voronode123"
+
+
+def test_env_defaults_to_production():
+    """A deploy that forgets ENV gets the production checks, not dev ones."""
+    assert build().env == "production"
+    with pytest.raises(ValidationError):
+        build(neo4j_password="voronode123")
 
 
 @pytest.mark.parametrize(

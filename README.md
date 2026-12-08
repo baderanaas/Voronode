@@ -126,7 +126,7 @@ GEMINI_MODEL=gemini-2.5-pro
 TAVILY_API_KEY=tvly-xxx       # optional, enables web search
 
 # Databases
-DATABASE_URL=postgresql://postgres:postgres@localhost:5432/voronode
+DATABASE_URL=postgresql://postgres:postgres@localhost:5432/voronode   # required, no default
 NEO4J_URI=bolt://localhost:7687
 NEO4J_USER=neo4j
 NEO4J_PASSWORD=<choose-a-password>   # required; docker compose uses it too
@@ -149,6 +149,7 @@ JWT_EXPIRY_MINUTES=1440
 
 # General
 LOG_LEVEL=INFO
+ENV=development   # unset means production: JSON logs and strict credential checks
 ```
 
 ---

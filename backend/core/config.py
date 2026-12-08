@@ -82,7 +82,7 @@ class Settings(BaseSettings):
     compliance_high_threshold: int = 2
 
     # Database (Postgres — replaces all SQLite databases)
-    database_url: str = "postgresql://postgres:postgres@localhost:5432/voronode"
+    database_url: str
 
     # Memory / conversation persistence
     conversation_window_size: int = 10   # recent messages sent to planner
@@ -99,7 +99,7 @@ class Settings(BaseSettings):
 
     # General
     log_level: str = "INFO"
-    env: str = "development"
+    env: str = "production"
 
     @field_validator("jwt_secret_key")
     @classmethod
