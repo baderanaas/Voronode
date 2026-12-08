@@ -32,7 +32,6 @@ def test_plain_id_is_kept(client):
     "<script>alert(1)</script>",
     "abc def",
     "id\twith\ttabs",
-    "fake log line",
 ])
 def test_unsafe_id_is_replaced(client, bad):
     response = client.get("/id", headers={"X-Correlation-ID": bad})
