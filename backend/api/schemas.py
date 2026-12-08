@@ -79,8 +79,8 @@ class WorkflowStatusResponse(BaseModel):
     paused: bool
     risk_level: Optional[str] = None
     retry_count: int
-    created_at: str
-    updated_at: str
+    created_at: datetime
+    updated_at: datetime
     state: Optional[Dict[str, Any]] = None
 
 
@@ -93,8 +93,8 @@ class QuarantinedWorkflowResponse(BaseModel):
     retry_count: int
     pause_reason: Optional[str] = None
     anomalies: List[ValidationAnomalyResponse] = []
-    created_at: str
-    updated_at: str
+    created_at: datetime
+    updated_at: datetime
 
 
 class WorkflowResumeRequest(BaseModel):
