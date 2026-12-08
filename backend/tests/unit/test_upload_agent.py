@@ -107,7 +107,7 @@ def test_tools_never_delete_files(module, cls, extractor, tmp_path):
     assert str(tmp_path) not in result["error"]
 
 
-def test_quarantined_step_counts_as_processed(agent):
+def test_quarantined_upload_is_pending_review_not_success(agent):
     a, tool = agent
     tool.run.return_value = {"status": "quarantined", "document_id": "doc-1"}
 
@@ -118,5 +118,27 @@ def test_quarantined_step_counts_as_processed(agent):
         uploaded_files={"file_1": "/srv/tmp/x.pdf"},
     )
 
-    assert result["status"] == "success"
+    assert result["status"] == "pending_review"
     assert result["results"][0]["status"] == "quarantined"
+
+
+@pytest.mark.parametrize("statuses, overall", [
+    (["success", "success"], "success"),
+    (["success", "quarantined"], "pending_review"),
+    (["quarantined", "failed"], "partial"),
+    (["failed", "failed"], "failure"),
+])
+def test_overall_status(agent, statuses, overall):
+    a, tool = agent
+    tool.run.side_effect = [{"status": s} for s in statuses]
+    plan = {"steps": [
+        {"tool": "InvoiceUploadTool", "action": f"process|file_id=file_{i}"}
+        for i in range(len(statuses))
+    ]}
+
+    result = a.execute(
+        plan, "q", user_id="user-a",
+        uploaded_files={f"file_{i}": f"/srv/tmp/{i}.pdf" for i in range(len(statuses))},
+    )
+
+    assert result["status"] == overall

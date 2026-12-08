@@ -80,7 +80,7 @@ def _summarize_workflow(state: Dict[str, Any]) -> Dict[str, Any]:
     document_id = state.get("document_id")
     data = state.get("extracted_data") or {}
     invoice_number = data.get("invoice_number")
-    amount = _as_float(data.get("amount"))
+    amount = _as_float(data.get("total_amount"))
     risk_level = state.get("risk_level")
     # Compliance anomalies are merged into "anomalies" by the audit node.
     anomaly_count = len(state.get("anomalies") or [])

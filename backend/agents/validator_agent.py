@@ -88,6 +88,12 @@ class ValidatorAgent:
         # If SOME tools failed, include as partial issue but continue validation
         partial_failure = len(failed_tools) > 0
 
+        # Upload results are fixed confirmations, not answers to judge. A retry
+        # would re-plan and process the same files again (quarantining them twice).
+        if execution_results.get("metadata", {}).get("execution_mode") == "upload":
+            logger.debug("validator_upload_passed", partial_failure=partial_failure)
+            return {"valid": True, "metadata": execution_results.get("metadata", {})}
+
         # Check 3: LLM validation - does response answer the question?
         validation_result = self._llm_validate(
             user_query=user_query,
