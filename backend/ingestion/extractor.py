@@ -1,7 +1,7 @@
 """Invoice extraction agent - converts PDF to structured Invoice model."""
 
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 from datetime import datetime
 from backend.core.logging import get_logger
 import pdfplumber

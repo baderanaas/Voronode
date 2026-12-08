@@ -7,7 +7,7 @@ invoices, contracts, and budgets based on natural language queries.
 
 from backend.core.logging import get_logger
 from backend.core.outages import OUTAGE_ERRORS
-from typing import Dict, Any, Optional, List
+from typing import Dict, Any
 
 from backend.vector.client import ChromaDBClient
 

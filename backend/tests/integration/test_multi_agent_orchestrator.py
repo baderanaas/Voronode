@@ -16,12 +16,10 @@ project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..
 sys.path.insert(0, project_root)
 
 import pytest
-from unittest.mock import Mock, patch, MagicMock
-from typing import Dict, Any
+from unittest.mock import Mock, patch
 
 from backend.agents import executor_agent
 from backend.agents.orchestrator import create_multi_agent_graph
-from backend.agents.state import ConversationState
 
 
 # Helper function to invoke graph with required config

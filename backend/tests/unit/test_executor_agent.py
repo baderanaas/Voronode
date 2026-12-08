@@ -10,8 +10,7 @@ Tests:
 """
 
 import pytest
-from unittest.mock import Mock, patch, MagicMock
-import time
+from unittest.mock import Mock, patch
 
 from backend.agents.executor_agent import ExecutorAgent
 

@@ -7,7 +7,6 @@ Domain tool for common financial operations on invoices, contracts, and budgets.
 from backend.core.logging import get_logger
 import statistics
 from typing import Dict, Any, Optional, List
-from decimal import Decimal
 
 logger = get_logger(__name__)
 

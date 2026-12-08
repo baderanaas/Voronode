@@ -45,7 +45,7 @@ def main():
         print(f"[Mode]  Execution Mode: {final_state.get('execution_mode')}")
         print(f"🔄 Retries: {final_state.get('retry_count', 0)}")
 
-        print(f"\n💬 Response:")
+        print("\n💬 Response:")
         print("-" * 60)
         print(final_state.get('final_response', 'No response'))
         print("-" * 60)

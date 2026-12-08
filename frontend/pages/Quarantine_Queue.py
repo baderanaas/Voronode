@@ -7,21 +7,19 @@ Most critical page - allows users to review and approve/reject quarantined invoi
 import streamlit as st
 import sys
 from pathlib import Path
-from typing import Dict, Any
 
 # Add paths
 frontend_path = Path(__file__).parent.parent
 sys.path.insert(0, str(frontend_path))
 
 from utils.api_client import APIClient
-from utils.formatters import format_currency, format_date, format_datetime
+from utils.formatters import format_datetime
 from utils.logger import get_logger
 from utils.refresh import auto_refresh as schedule_refresh
 
 logger = get_logger(__name__)
 from components.invoice_card import render_invoice_card
 from components.anomaly_badge import render_anomaly_list, render_anomaly_summary
-from components.workflow_status import render_workflow_status
 
 st.title("⚠️ Quarantine Queue")
 st.markdown("Review and approve invoices that require human oversight.")

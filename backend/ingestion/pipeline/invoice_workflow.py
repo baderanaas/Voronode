@@ -1,7 +1,5 @@
 """LangGraph StateGraph definition for invoice processing workflow."""
 
-import os
-from typing import Optional
 from backend.core.logging import get_logger
 
 from backend.core.db import get_checkpoint_pool

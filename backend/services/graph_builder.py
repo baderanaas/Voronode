@@ -5,7 +5,7 @@ import uuid
 from typing import Optional, Dict, Any, List
 from backend.core.logging import get_logger
 
-from backend.core.models import Invoice, LineItem, Contract
+from backend.core.models import Budget, BudgetLine, Contract, Invoice, LineItem
 from backend.graph.client import get_shared_neo4j_client
 
 logger = get_logger(__name__)
@@ -543,8 +543,6 @@ class GraphBuilder:
         Returns:
             Budget ID
         """
-        from backend.core.models import Budget, BudgetLine
-
         logger.debug(
             "starting_budget_insertion",
             budget_id=budget.id,

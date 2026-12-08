@@ -1,9 +1,8 @@
 """Contract extraction agent - converts PDF to structured Contract model via Groq/Llama3."""
 
 import hashlib
-import json
 from pathlib import Path
-from typing import List, Optional
+from typing import List
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from backend.core.logging import get_logger

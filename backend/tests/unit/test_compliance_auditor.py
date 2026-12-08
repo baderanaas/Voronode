@@ -11,10 +11,10 @@ Tests all validation rules:
 import pytest
 from decimal import Decimal
 from datetime import date
-from unittest.mock import Mock, MagicMock
+from unittest.mock import MagicMock
 
 from backend.ingestion.compliance_auditor import ContractComplianceAuditor
-from backend.core.models import Invoice, LineItem, Contract
+from backend.core.models import Invoice, LineItem
 
 
 @pytest.fixture
