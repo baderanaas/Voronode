@@ -78,9 +78,9 @@ def test_create_workflow_graph():
     assert "error_handler" in nodes
 
 
-@patch("backend.ingestion.pipeline.invoice_workflow.psycopg")
+@patch("backend.ingestion.pipeline.invoice_workflow.get_checkpoint_pool")
 @patch("backend.ingestion.pipeline.invoice_workflow.PostgresSaver")
-def test_compile_workflow_with_checkpoints(mock_saver, mock_psycopg):
+def test_compile_workflow_with_checkpoints(mock_saver, mock_pool):
     """Test workflow compilation with checkpointing."""
     from langgraph.checkpoint.memory import MemorySaver
 
@@ -93,7 +93,7 @@ def test_compile_workflow_with_checkpoints(mock_saver, mock_psycopg):
     workflow = compile_workflow_with_checkpoints()
 
     assert workflow is not None
-    mock_saver.assert_called_once()
+    mock_saver.assert_called_once_with(mock_pool.return_value)
     mock_saver_instance.setup.assert_called_once()
 
 

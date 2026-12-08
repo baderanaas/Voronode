@@ -4,7 +4,7 @@ import os
 from typing import Optional
 from backend.core.logging import get_logger
 
-import psycopg
+from backend.core.db import get_checkpoint_pool
 from langgraph.graph import StateGraph, END
 from langgraph.checkpoint.postgres import PostgresSaver
 
@@ -29,7 +29,6 @@ from backend.ingestion.pipeline.routing import (
     should_continue_after_graph,
     route_after_review,
 )
-from backend.core.config import settings
 
 logger = get_logger(__name__)
 
@@ -133,8 +132,7 @@ def compile_workflow_with_checkpoints() -> StateGraph:
     workflow = create_invoice_workflow_graph()
 
     # Create checkpoint saver backed by Postgres.
-    conn = psycopg.connect(settings.database_url, autocommit=True)
-    checkpointer = PostgresSaver(conn)
+    checkpointer = PostgresSaver(get_checkpoint_pool())
     checkpointer.setup()  # idempotent — creates LangGraph tables on first run
 
     # Compile workflow

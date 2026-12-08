@@ -1,11 +1,27 @@
 """Shared Postgres connection pool and schema initialisation."""
 
+import threading
+
 from psycopg_pool import ConnectionPool
 from psycopg.rows import dict_row
 
 from backend.core.config import settings
 
 _pool: ConnectionPool | None = None
+_checkpoint_pool: ConnectionPool | None = None
+_checkpoint_pool_lock = threading.Lock()
+
+MAX_IDLE_SECONDS = 240
+"""Close idle connections before Neon's idle timeout (5 min) drops them."""
+
+
+def _pool_options() -> dict:
+    """Settings every pool shares so dropped connections never reach a caller.
+
+    check runs a cheap query on each connection before handing it out and
+    replaces it if the server has closed it.
+    """
+    return {"check": ConnectionPool.check_connection, "max_idle": MAX_IDLE_SECONDS}
 
 
 def get_pool() -> ConnectionPool:
@@ -21,6 +37,7 @@ def open_pool() -> None:
         min_size=1,
         max_size=10,
         configure=_configure,
+        **_pool_options(),
     )
     _pool.wait()  # block until min_size connections are ready
 
@@ -29,11 +46,34 @@ def _configure(conn) -> None:
     conn.row_factory = dict_row
 
 
+def get_checkpoint_pool() -> ConnectionPool:
+    """The pool LangGraph's PostgresSaver uses, opened on first use.
+
+    PostgresSaver needs autocommit, dict rows and no server-side prepared
+    statements (Neon's pooler runs in transaction mode).
+    """
+    global _checkpoint_pool
+    with _checkpoint_pool_lock:
+        if _checkpoint_pool is None:
+            _checkpoint_pool = ConnectionPool(
+                settings.database_url,
+                min_size=1,
+                max_size=5,
+                kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row},
+                open=True,
+                **_pool_options(),
+            )
+        return _checkpoint_pool
+
+
 def close_pool() -> None:
-    global _pool
+    global _pool, _checkpoint_pool
     if _pool:
         _pool.close()
         _pool = None
+    if _checkpoint_pool:
+        _checkpoint_pool.close()
+        _checkpoint_pool = None
 
 
 def init_db() -> None:
