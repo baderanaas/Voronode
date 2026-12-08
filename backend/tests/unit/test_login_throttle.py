@@ -120,3 +120,15 @@ def test_overlong_password_is_refused_at_registration(api):
     assert response.status_code == 422
     assert "72 bytes" in response.json()["detail"]
     store.create_user.assert_not_called()
+
+
+def test_unknown_username_still_runs_a_password_check(api):
+    client, _ = api
+
+    with patch.object(auth, "burn_password_check") as burn:
+        response = _login(client, "whatever", username="nobody")
+        _login(client, "wrong")
+
+    assert response.status_code == 401
+    burn.assert_called_once_with("whatever")
+

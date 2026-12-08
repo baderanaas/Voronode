@@ -11,6 +11,7 @@ from backend.auth.rate_limit import login_key, login_throttle
 from backend.auth.user_store import UserStore
 from backend.auth.utils import (
     MAX_PASSWORD_BYTES,
+    burn_password_check,
     create_access_token,
     hash_password,
     password_too_long,
@@ -65,6 +66,8 @@ def login(form: OAuth2PasswordRequestForm = Depends()):
         )
     store = UserStore()
     user = store.get_by_username(form.username)
+    if not user:
+        burn_password_check(form.password)
     if not user or not verify_password(form.password, user["hashed_pw"]):
         login_throttle.record_failure(key)
         raise HTTPException(
