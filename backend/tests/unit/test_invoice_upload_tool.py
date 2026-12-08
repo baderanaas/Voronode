@@ -48,7 +48,7 @@ def test_runs_the_workflow_for_the_owner(tmp_path):
 
 
 def test_completed_without_a_stored_id_is_a_failure(tmp_path):
-    # insert_graph swallows Neo4j errors and the workflow still finalizes.
+    # Defensive: never report an invoice as stored without its Neo4j id.
     result, _, _ = _run(_state(status="completed", neo4j_id=None, graph_updated=False), tmp_path)
 
     assert result["status"] == "failed"

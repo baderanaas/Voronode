@@ -41,7 +41,7 @@ def create_invoice_workflow_graph() -> StateGraph:
     3. critic → structure_invoice (retry loop)
     4. validate → [compliance_audit | correctable (critic) | quarantine]
     5. compliance_audit → [insert_graph | quarantine]
-    6. insert_graph → [embed | finalize]
+    6. insert_graph → [embed | error_handler]
     7. embed → finalize
     8. finalize → END
     9. quarantine → END
@@ -98,11 +98,11 @@ def create_invoice_workflow_graph() -> StateGraph:
         {"clean": "insert_graph", "quarantine": "quarantine"},
     )
 
-    # Edge 5: insert_graph → [embed | finalize]
+    # Edge 5: insert_graph → [embed | error_handler (insert failed)]
     workflow.add_conditional_edges(
         "insert_graph",
         should_continue_after_graph,
-        {"embed": "embed", "finalize": "finalize"},
+        {"embed": "embed", "error": "error_handler"},
     )
 
     # Edge 6: embed → finalize

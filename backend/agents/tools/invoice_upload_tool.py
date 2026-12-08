@@ -91,7 +91,7 @@ def _summarize_workflow(state: Dict[str, Any]) -> Dict[str, Any]:
         label += f" for ${amount:,.2f}"
 
     invoice_id = state.get("neo4j_id")
-    # The workflow finalizes even when the graph insert fails; only a stored id counts.
+    # Never report an invoice as stored without its Neo4j id.
     if status == "completed" and invoice_id:
         summary = f"{label} processed and stored (ID: {invoice_id})."
         if anomaly_count:

@@ -159,3 +159,28 @@ def test_corrections_needing_more_work_are_not_re_extracted(quarantined):
     assert final["status"] == "quarantined"
     assert final["extracted_data"]["medium"] is True
     assert final["human_feedback"] is None
+
+
+def test_failed_graph_insert_ends_failed_not_completed():
+    calls = []
+    fakes = _fake_nodes(calls)
+    fakes["structure_invoice_node"] = lambda s: (
+        calls.append("structure_invoice") or {"extracted_data": {"invoice_number": "INV-1"}}
+    )
+    fakes["insert_graph_node"] = lambda s: (
+        calls.append("insert_graph") or {"graph_updated": False}
+    )
+    del fakes["should_continue_after_graph"]  # use the real routing
+
+    with patch.multiple(invoice_workflow, **fakes):
+        graph = invoice_workflow.create_invoice_workflow_graph().compile(
+            checkpointer=MemorySaver()
+        )
+    final = graph.invoke(
+        {"document_id": "doc-1", "user_id": "user-a"},
+        {"configurable": {"thread_id": "doc-1"}},
+    )
+
+    assert calls[-2:] == ["insert_graph", "error_handler"]
+    assert "finalize" not in calls
+    assert final["status"] == "failed"

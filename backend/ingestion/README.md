@@ -31,6 +31,8 @@ PDF Upload
     └── critical  ──→ [quarantine]
          ↓
 [insert_graph]          ← Neo4j: Invoice, LineItem, Contractor, Project nodes
+    ├── stored ──→ [embed_vector]
+    └── failed ──→ [error_handler]   ← status = failed
     ↓
 [embed_vector]          ← ChromaDB: full-text embedding
     ↓
@@ -77,7 +79,7 @@ END
 | `insert_graph` | `extracted_data`, `user_id` | `neo4j_id`, `graph_updated` | MERGE-based idempotent |
 | `embed_vector` | `extracted_data` | — | Non-fatal; skipped if fails |
 | `finalize` | final state | `final_report`, `status=completed` | Saves Postgres checkpoint |
-| `error_handler` | `error` | `status=failed` | Critical failures only |
+| `error_handler` | `error` | `status=failed` | Critical failures, including a failed graph insert |
 
 ---
 
