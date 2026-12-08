@@ -50,7 +50,7 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-2.5-pro"  # For planner agent
 
     # Anthropic (for Cypher query tool)
-    anthropic_api_key: str
+    anthropic_api_key: Optional[str] = None
     anthropic_model: str = "claude-haiku-4-5-20251001"  # For Cypher query generation
 
     # Web Search

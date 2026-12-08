@@ -129,9 +129,9 @@ def test_connect_failures_open_the_breaker(shared, error):
     assert tool.run.call_count == 3
 
 
-def test_cypher_tool_lets_real_anthropic_outage_through():
-    llm = AnthropicClient()
-    llm.client = REAL_LLM_CLIENTS_DOWN["anthropic"][1]()
+def test_cypher_tool_lets_real_groq_outage_through():
+    llm = GroqClient()
+    llm.client = REAL_LLM_CLIENTS_DOWN["groq"][1]()
     tool = _bare(CypherQueryTool, llm=llm, neo4j_client=_unreachable_neo4j())
 
     with pytest.raises(OUTAGE_ERRORS):

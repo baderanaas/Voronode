@@ -44,7 +44,7 @@ AI-powered autonomous financial risk and compliance system for construction fina
 |---|---|---|
 | Planner | Gemini 2.5 Pro | Complex reasoning and routing |
 | Validator / Responder | GPT-4o-mini | Fast, cost-effective formatting |
-| Cypher generation | Claude Haiku 4.5 | Reliable Cypher synthesis |
+| Query template selection | Groq GPT-OSS 120B | Picks a fixed, user-scoped Cypher template |
 | Document extraction | Groq GPT-OSS 120B | High-throughput structured extraction |
 
 ---
@@ -55,7 +55,7 @@ AI-powered autonomous financial risk and compliance system for construction fina
 
 - Python 3.12+
 - Docker & Docker Compose
-- API keys: Groq, OpenAI, Google Gemini, Anthropic
+- API keys: Groq, OpenAI, Google Gemini
 
 ### 1. Clone and configure
 
@@ -123,7 +123,6 @@ OPENAI_EMBEDDING_MODEL=text-embedding-3-small
 OPENAI_CHAT_MODEL=gpt-4o-mini
 GEMINI_API_KEY=xxx
 GEMINI_MODEL=gemini-2.5-pro
-ANTHROPIC_API_KEY=sk-ant-xxx
 TAVILY_API_KEY=tvly-xxx       # optional, enables web search
 
 # Databases
@@ -266,7 +265,7 @@ ExecutorAgent registers 8 tools:
 
 | Tool | Purpose |
 |---|---|
-| `CypherQueryTool` | Generate + execute Neo4j Cypher (Claude Haiku 4.5) |
+| `CypherQueryTool` | Pick + run a read-only, user-scoped Cypher template (Groq) |
 | `VectorSearchTool` | ChromaDB semantic search on indexed documents |
 | `CalculatorTool` | Safe arithmetic evaluation |
 | `DateTimeTool` | Date parsing, difference, formatting |
@@ -470,4 +469,4 @@ uv run python -c "from langgraph.checkpoint.postgres import PostgresSaver; print
 
 ---
 
-**Stack:** FastAPI · LangGraph · Streamlit · Neo4j · ChromaDB · Neon Postgres · Gemini · OpenAI · Anthropic · Groq · Mem0 · python-jose
+**Stack:** FastAPI · LangGraph · Streamlit · Neo4j · ChromaDB · Neon Postgres · Gemini · OpenAI · Groq · Mem0 · python-jose

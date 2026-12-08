@@ -19,7 +19,7 @@ from backend.agents.prompts.prompt_manager import render_prompt
 @pytest.fixture
 def tool():
     with patch.object(cypher_query_tool, "Neo4jClient"), patch.object(
-        cypher_query_tool, "AnthropicClient"
+        cypher_query_tool, "GroqClient"
     ):
         t = cypher_query_tool.CypherQueryTool()
     t.neo4j_client = Mock()

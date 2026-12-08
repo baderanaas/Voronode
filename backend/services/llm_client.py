@@ -379,7 +379,7 @@ class GeminiClient:
 
 
 class AnthropicClient:
-    """Anthropic API wrapper for Cypher query generation and fast structured tasks."""
+    """Anthropic API wrapper for fast structured tasks (no caller since Cypher moved to Groq)."""
 
     def __init__(self, model: Optional[str] = None):
         """

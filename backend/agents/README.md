@@ -78,7 +78,7 @@ The planner picks one of two execution strategies per query:
 
 | Tool | Description |
 |------|-------------|
-| `cypher_query_tool.py` | Maps the request to a predefined, user-scoped query in `cypher_templates.py` (Claude Haiku 4.5 picks the template and parameters; it never writes Cypher) and runs it read-only |
+| `cypher_query_tool.py` | Maps the request to a predefined, user-scoped query in `cypher_templates.py` (the Groq LLM picks the template and parameters; it never writes Cypher) and runs it read-only |
 | `vector_search_tool.py` | Semantic search over ChromaDB invoice/contract/budget collections |
 | `calculator_tool.py` | Safe arithmetic expressions |
 | `graph_explorer_tool.py` | Explore Neo4j schema and relationships |

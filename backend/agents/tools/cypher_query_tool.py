@@ -2,7 +2,7 @@
 CypherQueryTool - Query the current user's data in the Neo4j graph.
 
 Core domain tool for questions about invoices, contracts, budgets, projects and
-contractors. The LLM (Claude Haiku) maps the natural-language action to one of
+contractors. The LLM (Groq) maps the natural-language action to one of
 the fixed, user-scoped templates in cypher_templates.py and fills in typed
 parameters. It never writes Cypher, so a prompt cannot reach other users' data
 or change the graph. Queries run in a read-only session.
@@ -15,7 +15,7 @@ from datetime import date, datetime
 from neo4j.time import Date, DateTime, Time
 
 from backend.graph.client import Neo4jClient
-from backend.services.llm_client import AnthropicClient
+from backend.services.llm_client import GroqClient
 from backend.agents.prompts.prompt_manager import render_prompt
 from backend.agents.tools.cypher_templates import (
     NO_TEMPLATE,
@@ -38,9 +38,9 @@ class CypherQueryTool:
     """
 
     def __init__(self):
-        """Initialize with Neo4j client and Anthropic LLM (Claude Haiku 4.5)."""
+        """Initialize with Neo4j client and the Groq LLM that picks templates."""
         self.neo4j_client = Neo4jClient()
-        self.llm = AnthropicClient()
+        self.llm = GroqClient()
 
     def run(
         self,

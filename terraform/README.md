@@ -97,7 +97,7 @@ Required values in `terraform.tfvars`:
 | `groq_api_key` | Groq API key |
 | `openai_api_key` | OpenAI API key |
 | `gemini_api_key` | Google Gemini API key |
-| `anthropic_api_key` | Anthropic API key |
+| `anthropic_api_key` | Anthropic API key (unused by the app; still required by the Key Vault secret) |
 | `tavily_api_key` | Tavily search key (leave `""` if unused) |
 | `jwt_secret_key` | Random string for JWT signing |
 | `neo4j_password` | Password for the Neo4j database |

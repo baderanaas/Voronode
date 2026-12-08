@@ -1,9 +1,9 @@
 """
-Integration tests for Claude Haiku 4.5 query template selection.
+Integration tests for Groq query template selection.
 
-Tests the AnthropicClient + CypherQueryTool integration: the LLM must map
+Tests the GroqClient + CypherQueryTool integration: the LLM must map
 natural-language actions to the right predefined template and parameters.
-Requires ANTHROPIC_API_KEY and a running Neo4j.
+Requires GROQ_API_KEY and a running Neo4j.
 """
 
 import pytest

@@ -127,7 +127,7 @@ variable "gemini_model" {
 }
 
 variable "anthropic_model" {
-  description = "Anthropic model for Cypher query generation"
+  description = "Anthropic model (unused: the Cypher query tool runs on Groq)"
   type        = string
   default     = "claude-haiku-4-5-20251001"
 }
