@@ -6,6 +6,14 @@ That rules out read timeouts, provider 5xx responses and connections
 dropped mid-response, which a large or crafted request can trigger; only
 failures to connect at all count (is_outage).
 
+The one exception is the executor's own deadline (ToolTimedOut). A
+dependency that accepts connections and then hangs never shows up as a
+connect failure, and every call that runs past the deadline leaves a thread
+behind that cannot be stopped. Opening the breaker is the only thing that
+stops those threads piling up, so the deadline counts even though one
+user's repeated slow requests can now block a tool for everyone until a
+call succeeds or the cooldown ends.
+
 Tools let OUTAGE_ERRORS propagate and turn every other error into a failed
 result; the breaker then counts the ones is_outage accepts.
 """
@@ -20,6 +28,10 @@ from urllib3.exceptions import ProtocolError
 
 class DependencyUnavailable(ConnectionError):
     """A dependency could not be reached, for clients that report it another way."""
+
+
+class ToolTimedOut(DependencyUnavailable):
+    """A tool ran past the executor's deadline; the breaker counts it as an outage."""
 
 
 _SDK_CONNECTION_ERRORS = (

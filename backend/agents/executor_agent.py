@@ -19,10 +19,10 @@ import importlib
 import threading
 import time
 from typing import Callable, Dict, Any, List, Optional
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
+from concurrent.futures import ThreadPoolExecutor, wait
 
 from backend.core.circuit_breaker import ToolCircuitBreakerManager, CircuitOpenError
-from backend.core.outages import OUTAGE_ERRORS, is_outage
+from backend.core.outages import OUTAGE_ERRORS, ToolTimedOut, is_outage
 
 logger = get_logger(__name__)
 
@@ -152,6 +152,27 @@ class ExecutorAgent:
             return f"Tool {tool_name} is temporarily unavailable"
         return f"Tool {tool_name} not found"
 
+    def _run_with_deadline(self, run_tool: Callable[[], Any]) -> Any:
+        """run_tool's result, or ToolTimedOut once tool_timeout passes.
+
+        Called through breaker.call in the caller's thread, so an open breaker
+        stops the tool before it starts and the breaker counts the deadline
+        itself. A call abandoned at the deadline that finishes later never
+        reaches the breaker, so it cannot reset the failure count. A
+        TimeoutError the tool raises itself is passed on as it is, uncounted.
+        An abandoned call keeps its thread until the tool returns; the breaker
+        bounds how many pile up, since it refuses calls once it opens.
+        """
+        pool = ThreadPoolExecutor(max_workers=1)
+        try:
+            future = pool.submit(run_tool)
+            done, _ = wait([future], timeout=self.tool_timeout)
+            if not done:
+                raise ToolTimedOut(f"Tool exceeded {self.tool_timeout}s timeout")
+            return future.result()
+        finally:
+            pool.shutdown(wait=False)
+
     def _execute_tool_with_protection(
         self,
         tool_name: str,
@@ -183,12 +204,7 @@ class ExecutorAgent:
                 return tool.run(**tool_run_kwargs(user_query, action, user_id, context))
 
             # Execute with timeout using ThreadPoolExecutor
-            pool = ThreadPoolExecutor(max_workers=1)
-            try:
-                future = pool.submit(breaker.call, run_tool)
-                result = future.result(timeout=self.tool_timeout)
-            finally:
-                pool.shutdown(wait=False)
+            result = breaker.call(self._run_with_deadline, run_tool)
 
             return {
                 "result": result,
@@ -209,7 +225,7 @@ class ExecutorAgent:
                 "technical_error": str(e),
             }
 
-        except FutureTimeoutError:
+        except ToolTimedOut:
             # Tool exceeded timeout
             logger.error(
                 "tool_timeout",
