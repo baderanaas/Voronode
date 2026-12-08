@@ -151,11 +151,10 @@ def test_workflow_tool_requires_user_id(workflow_tool):
 
 
 def test_workflow_tool_scopes_every_action(workflow_tool):
-    """List, status and resume all run as the calling user."""
+    """List and status run as the calling user."""
     tool, manager = workflow_tool
     manager.get_quarantined_workflows.return_value = []
     manager.get_workflow_status.return_value = {"document_id": "d1", "user_id": "user-b", "state": {}}
-    manager.resume_workflow.return_value = {"status": "completed"}
 
     tool.run(action="list_quarantined", user_id="user-a")
     manager.get_quarantined_workflows.assert_called_once_with(user_id="user-a")
@@ -163,8 +162,15 @@ def test_workflow_tool_scopes_every_action(workflow_tool):
     status = tool.run(action="get_status|workflow_id=d1", user_id="user-a")
     assert status["status"] == "failed"
 
-    tool.run(action="resume|workflow_id=d1|approved=true", user_id="user-a")
-    assert manager.resume_workflow.call_args.kwargs["user_id"] == "user-a"
+
+def test_workflow_tool_cannot_approve_quarantined_items(workflow_tool):
+    """Only a person in the Quarantine Queue can approve; the agent cannot."""
+    tool, manager = workflow_tool
+
+    result = tool.run(action="resume|workflow_id=d1|approved=true", user_id="user-a")
+
+    assert result["status"] == "failed"
+    manager.resume_workflow.assert_not_called()
 
 
 @patch("backend.services.workflow_manager.WorkflowStore")

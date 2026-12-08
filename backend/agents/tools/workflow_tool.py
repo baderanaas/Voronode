@@ -1,10 +1,11 @@
 """
 WorkflowTool - Interact with document processing workflows.
 
-Allows AI to manage workflows: list quarantined items, check status, and resume paused workflows.
+Allows AI to read workflows: list quarantined items and check status.
+Approving or rejecting a quarantined item is left to a person in the
+Quarantine Queue page, so text the agent reads cannot approve an invoice.
 """
 
-import json
 from backend.core.logging import get_logger
 from typing import Dict, Any, List, Optional
 
@@ -20,7 +21,6 @@ class WorkflowTool:
     This tool allows the AI to:
     - List workflows that are paused for human review (quarantined)
     - Get the status of a specific workflow by its ID
-    - Resume a quarantined workflow with approval or corrections
     """
 
     def __init__(self):
@@ -46,7 +46,6 @@ class WorkflowTool:
                 Supported actions:
                 - "list_quarantined"
                 - "get_status|workflow_id=<id>"
-                - "resume|workflow_id=<id>|approved=<true/false>|corrections={...}|notes=..."
             context: Previous results for ReAct mode
 
         Returns:
@@ -73,35 +72,9 @@ class WorkflowTool:
                 }
             return self._get_workflow_status(params["workflow_id"], user_id)
 
-        elif command == "resume":
-            required_args = ["workflow_id", "approved"]
-            missing = [arg for arg in required_args if arg not in params]
-            if missing:
-                return {
-                    "error": f"Missing required parameters: {', '.join(missing)}",
-                    "status": "failed",
-                }
-
-            # Parse approved as boolean
-            approved = params["approved"].lower() in ["true", "yes", "1", "approve"]
-
-            raw_corrections = params.get("corrections", "{}")
-            try:
-                corrections = json.loads(raw_corrections) if isinstance(raw_corrections, str) else raw_corrections
-            except json.JSONDecodeError:
-                corrections = {}
-
-            return self._resume_workflow(
-                workflow_id=params["workflow_id"],
-                approved=approved,
-                corrections=corrections,
-                notes=params.get("notes", ""),
-                user_id=user_id,
-            )
-
         else:
             return {
-                "error": f"Unsupported action '{command}'. Supported: list_quarantined, get_status, resume",
+                "error": f"Unsupported action '{command}'. Supported: list_quarantined, get_status",
                 "status": "failed",
             }
 
@@ -110,13 +83,13 @@ class WorkflowTool:
         Parse action string into command and parameters.
 
         Format: "command|param1=value1|param2=value2"
-        Example: "resume|workflow_id=abc123|approved=true|notes=looks good"
+        Example: "get_status|workflow_id=abc123"
 
         Args:
             action: Action string
 
         Returns:
-            {"command": "resume", "params": {"workflow_id": "abc123", "approved": "true", "notes": "looks good"}}
+            {"command": "get_status", "params": {"workflow_id": "abc123"}}
         """
         parts = action.split("|")
         command = parts[0].strip()
@@ -217,53 +190,4 @@ class WorkflowTool:
             return {
                 "status": "failed",
                 "error": f"Failed to get status for workflow '{workflow_id}': {e}",
-            }
-
-    def _resume_workflow(
-        self,
-        workflow_id: str,
-        approved: bool,
-        corrections: Dict[str, Any],
-        notes: str,
-        user_id: str,
-    ) -> Dict[str, Any]:
-        """Resume one of user_id's quarantined workflows."""
-        try:
-            human_feedback = {
-                "approved": approved,
-                "corrections": corrections,
-                "notes": notes,
-            }
-
-            final_state = self.workflow_manager.resume_workflow(
-                workflow_id, human_feedback, user_id=user_id
-            )
-
-            logger.debug(
-                "workflow_tool_resumed",
-                workflow_id=workflow_id,
-                approved=approved,
-                final_status=final_state.get("status"),
-            )
-
-            return {
-                "status": "success",
-                "result": f"Workflow '{workflow_id}' resumed successfully",
-                "final_status": final_state.get("status"),
-                "workflow_id": workflow_id,
-            }
-
-        except ValueError as e:
-            # Handles not found or not paused errors
-            logger.warning("workflow_tool_resume_validation_error", workflow_id=workflow_id, error=str(e))
-            return {
-                "status": "failed",
-                "error": str(e),
-            }
-
-        except Exception as e:
-            logger.error("workflow_tool_resume_failed", workflow_id=workflow_id, error=str(e))
-            return {
-                "status": "failed",
-                "error": f"Failed to resume workflow '{workflow_id}': {e}",
             }
