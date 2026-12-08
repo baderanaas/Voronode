@@ -59,3 +59,13 @@ dev = [
     "black>=24.0.0",
     "ruff>=0.3.0",
 ]
+
+[tool.ruff.lint]
+# Pin the classic default rule set so a ruff upgrade cannot widen it silently.
+select = ["E4", "E7", "E9", "F"]
+
+[tool.ruff.lint.per-file-ignores]
+# These files adjust sys.path or load settings before importing project modules.
+"frontend/**" = ["E402"]
+"backend/tests/**" = ["E402"]
+"backend/api/main.py" = ["E402"]
