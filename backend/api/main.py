@@ -24,15 +24,22 @@ app = FastAPI(
 # Correlation ID propagation + HTTP request logging
 app.add_middleware(CorrelationMiddleware)
 
-# Configure CORS
-if settings.cors_allowed_origins:
-    app.add_middleware(
+
+def add_cors(target: FastAPI, origins: list[str]) -> None:
+    """Allow browsers on origins to call the API; with none, add no CORS at all."""
+    if not origins:
+        return
+    target.add_middleware(
         CORSMiddleware,
-        allow_origins=settings.cors_allowed_origins,
+        allow_origins=origins,
         allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+
+# Configure CORS
+add_cors(app, settings.cors_allowed_origins)
 
 # Include API routes
 app.include_router(router, prefix="/api")
