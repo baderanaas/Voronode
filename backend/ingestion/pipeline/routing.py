@@ -246,13 +246,14 @@ def route_after_review(
 
 def should_continue_after_graph(
     state: WorkflowState,
-) -> Literal["embed", "finalize"]:
+) -> Literal["embed", "error"]:
     """
     Route after insert_graph_node.
 
     Logic:
     - If graph_updated == True → "embed" (proceed to ChromaDB)
-    - Otherwise → "finalize" (graceful degradation, skip embedding)
+    - Otherwise → "error" (the invoice was not stored, so the run must not
+      finalize as completed)
 
     Args:
         state: Current workflow state
@@ -273,6 +274,6 @@ def should_continue_after_graph(
     logger.warning(
         "routing_graph_failed",
         document_id=state["document_id"],
-        route="finalize",
+        route="error",
     )
-    return "finalize"
+    return "error"

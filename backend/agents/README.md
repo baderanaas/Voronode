@@ -83,7 +83,7 @@ The planner picks one of two execution strategies per query:
 | `calculator_tool.py` | Safe arithmetic expressions |
 | `graph_explorer_tool.py` | Explore Neo4j schema and relationships |
 | `compliance_check_tool.py` | Ad-hoc contract compliance checks |
-| `invoice_upload_tool.py` | Runs the invoice ingestion pipeline for an uploaded PDF |
+| `invoice_upload_tool.py` | Runs an uploaded invoice PDF through the LangGraph ingestion workflow (compliance audit, quarantine for review) |
 | `contract_upload_tool.py` | Extracts and stores a contract PDF |
 | `budget_upload_tool.py` | Extracts and stores a budget PDF |
 

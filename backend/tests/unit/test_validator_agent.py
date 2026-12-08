@@ -327,3 +327,28 @@ class TestLLMValidate:
         # Verify temperature is 0.1 (strict)
         call_kwargs = validator_agent.llm.extract_json.call_args.kwargs
         assert call_kwargs["temperature"] == 0.1
+
+
+@pytest.mark.parametrize("statuses", [["quarantined"], ["success", "failed"], ["success"]])
+def test_upload_results_skip_the_llm_check(validator_agent, statuses):
+    # A retry would re-plan the upload and process the same files again.
+    results = {
+        "results": [{"tool": "InvoiceUploadTool", "status": s} for s in statuses],
+        "metadata": {"execution_mode": "upload"},
+    }
+
+    validation = validator_agent.validate("upload this", results, {"intent": "upload"})
+
+    assert validation["valid"] is True
+    validator_agent.llm.extract_json.assert_not_called()
+
+
+def test_upload_where_every_step_failed_is_still_invalid(validator_agent):
+    results = {
+        "results": [{"tool": "InvoiceUploadTool", "status": "failed"}],
+        "metadata": {"execution_mode": "upload"},
+    }
+
+    validation = validator_agent.validate("upload this", results, {"intent": "upload"})
+
+    assert validation["valid"] is False

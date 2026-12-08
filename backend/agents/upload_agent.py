@@ -74,7 +74,7 @@ class UploadAgent:
             Same structure as ExecutorAgent.execute_one_way():
             {
                 "results": [...],
-                "status": "success" | "partial" | "failure",
+                "status": "success" | "pending_review" | "partial" | "failure",
                 "metadata": {
                     "execution_mode": "upload",
                     "execution_time": 1.2,
@@ -147,6 +147,8 @@ class UploadAgent:
 
                 if step_status == "success":
                     logger.debug("upload_agent_step_success", step=idx + 1, tool=tool_name)
+                elif step_status == "quarantined":
+                    logger.warning("upload_agent_step_quarantined", step=idx + 1, tool=tool_name)
                 else:
                     logger.warning(
                         "upload_agent_step_failed",
@@ -172,18 +174,23 @@ class UploadAgent:
 
         execution_time = time.time() - start_time
 
-        success_count = sum(1 for r in results if r["status"] == "success")
-        if success_count == len(results) and len(results) > 0:
-            overall_status = "success"
-        elif success_count > 0:
-            overall_status = "partial"
-        else:
+        # A quarantined document was processed but is waiting for human review,
+        # not stored: "success" means every document was stored.
+        processed_count = sum(1 for r in results if r["status"] in ("success", "quarantined"))
+        quarantined_count = sum(1 for r in results if r["status"] == "quarantined")
+        if not results or processed_count == 0:
             overall_status = "failure"
+        elif processed_count < len(results):
+            overall_status = "partial"
+        elif quarantined_count:
+            overall_status = "pending_review"
+        else:
+            overall_status = "success"
 
         logger.debug(
             "upload_agent_execute_complete",
             status=overall_status,
-            steps_completed=success_count,
+            steps_completed=processed_count,
             steps_total=len(results),
             execution_time=execution_time,
         )
@@ -194,7 +201,7 @@ class UploadAgent:
             "metadata": {
                 "execution_mode": "upload",
                 "execution_time": execution_time,
-                "steps_completed": success_count,
+                "steps_completed": processed_count,
                 "steps_total": len(results),
                 "tools_used": [step.get("tool") for step in steps],
             },

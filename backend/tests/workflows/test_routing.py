@@ -1,6 +1,5 @@
 """Unit tests for workflow routing logic."""
 
-import pytest
 
 from backend.ingestion.pipeline.routing import (
     check_for_critical_failure,
@@ -153,7 +152,7 @@ def test_should_continue_after_graph_success():
 
 
 def test_should_continue_after_graph_failure():
-    """Test routing to finalize when graph insertion fails."""
+    """A failed graph insertion routes to the error handler, not finalize."""
     state = {
         "document_id": "test-123",
         "graph_updated": False,
@@ -161,4 +160,4 @@ def test_should_continue_after_graph_failure():
 
     result = should_continue_after_graph(state)
 
-    assert result == "finalize"
+    assert result == "error"
