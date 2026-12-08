@@ -100,3 +100,23 @@ def test_tracked_usernames_are_bounded(clock):
         throttle.record_failure(name)
 
     assert list(throttle._failures) == ["b", "c", "d"]
+
+
+def test_overlong_password_fails_login_like_any_wrong_password(api):
+    client, _ = api
+
+    response = _login(client, "x" * 100)
+
+    assert response.status_code == 401
+
+
+def test_overlong_password_is_refused_at_registration(api):
+    client, store = api
+
+    response = client.post(
+        "/api/auth/register", json={"username": "bob", "password": "é" * 40}
+    )
+
+    assert response.status_code == 422
+    assert "72 bytes" in response.json()["detail"]
+    store.create_user.assert_not_called()

@@ -3,16 +3,28 @@
 from datetime import datetime, timedelta, timezone
 
 import bcrypt
-from jose import JWTError, jwt
+from jose import jwt
 
 from backend.core.config import settings
 
 
+MAX_PASSWORD_BYTES = 72
+
+
+def password_too_long(plain: str) -> bool:
+    """bcrypt reads at most 72 bytes; bcrypt 5 refuses anything longer."""
+    return len(plain.encode()) > MAX_PASSWORD_BYTES
+
+
 def hash_password(plain: str) -> str:
+    """bcrypt hash of plain; callers reject passwords over MAX_PASSWORD_BYTES first."""
     return bcrypt.hashpw(plain.encode(), bcrypt.gensalt()).decode()
 
 
 def verify_password(plain: str, hashed: str) -> bool:
+    """Whether plain matches hashed. A password too long to hash matches nothing."""
+    if password_too_long(plain):
+        return False
     return bcrypt.checkpw(plain.encode(), hashed.encode())
 
 

@@ -9,7 +9,13 @@ from backend.api.schemas import LoginResponse, RegisterRequest, UserResponse
 from backend.auth.dependencies import get_current_user
 from backend.auth.rate_limit import login_key, login_throttle
 from backend.auth.user_store import UserStore
-from backend.auth.utils import create_access_token, hash_password, verify_password
+from backend.auth.utils import (
+    MAX_PASSWORD_BYTES,
+    create_access_token,
+    hash_password,
+    password_too_long,
+    verify_password,
+)
 from backend.core.config import settings
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -27,6 +33,11 @@ def register(body: RegisterRequest):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Password must be at least 8 characters",
+        )
+    if password_too_long(body.password):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Password must be at most {MAX_PASSWORD_BYTES} bytes",
         )
     store = UserStore()
     try:
