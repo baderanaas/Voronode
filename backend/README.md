@@ -170,7 +170,7 @@ Processes PDF uploads through extraction → validation → compliance → stora
 **Flow**: PDF → extract text → structure with LLM → validate → compliance check → Neo4j + ChromaDB
 
 Key characteristics:
-- **Groq Llama 3.3 70B** for fast invoice structuring from raw text
+- **Groq GPT-OSS 120B** for fast invoice structuring from raw text
 - Critic loop: anomalies trigger LLM-generated feedback and re-extraction (up to 3 retries)
 - Risk-based routing: low → proceed, medium → retry, high/critical → quarantine
 - Postgres checkpointing enables pause/resume for quarantined documents
@@ -204,7 +204,7 @@ This means a single chat message can trigger both pipelines simultaneously if mu
 | Query planning & reasoning | Gemini 2.5 Pro | Best at ambiguous, open-ended planning |
 | Response formatting + validation | OpenAI GPT-4o-mini | Fast and cost-effective |
 | Cypher query generation | Anthropic Claude Haiku 4.5 | Reliable Cypher syntax |
-| Document structuring | Groq Llama 3.3 70B | Fast inference for extraction tasks |
+| Document structuring | Groq GPT-OSS 120B | Fast inference for extraction tasks |
 
 ---
 

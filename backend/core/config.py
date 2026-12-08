@@ -33,7 +33,7 @@ class Settings(BaseSettings):
 
     # LLM
     groq_api_key: str
-    groq_model: str = "llama-3.3-70b-versatile"
+    groq_model: str = "openai/gpt-oss-120b"
     groq_extraction_temperature: float = 0.1
     groq_validation_temperature: float = 0.3
     groq_max_retries: int = 3

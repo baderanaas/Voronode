@@ -45,7 +45,7 @@ AI-powered autonomous financial risk and compliance system for construction fina
 | Planner | Gemini 2.5 Pro | Complex reasoning and routing |
 | Validator / Responder | GPT-4o-mini | Fast, cost-effective formatting |
 | Cypher generation | Claude Haiku 4.5 | Reliable Cypher synthesis |
-| Document extraction | Groq Llama 3.3 70B | High-throughput structured extraction |
+| Document extraction | Groq GPT-OSS 120B | High-throughput structured extraction |
 
 ---
 
@@ -117,7 +117,7 @@ Copy `.env.example` to `.env` and fill in the values below.
 ```bash
 # LLM providers
 GROQ_API_KEY=gsk_xxx
-GROQ_MODEL=llama-3.3-70b-versatile
+GROQ_MODEL=openai/gpt-oss-120b
 OPENAI_API_KEY=sk-xxx
 OPENAI_EMBEDDING_MODEL=text-embedding-3-small
 OPENAI_CHAT_MODEL=gpt-4o-mini
@@ -286,7 +286,7 @@ Executor tools: `.run(query, action, user_id[, context])` · 30s timeout · circ
 ```
 Upload PDF
     ↓
-InvoiceExtractor  (pdfplumber → pypdf fallback → Groq Llama 3.3 70B)
+InvoiceExtractor  (pdfplumber → pypdf fallback → Groq GPT-OSS 120B)
     ↓
 InvoiceValidator  (required fields · math checks · semantic LLM pass)
     ├── medium risk (< 3 retries)  →  Critic feedback → re-extract

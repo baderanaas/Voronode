@@ -105,7 +105,7 @@ variable "neon_database_url" {
 variable "groq_model" {
   description = "Groq model for document extraction"
   type        = string
-  default     = "llama-3.3-70b-versatile"
+  default     = "openai/gpt-oss-120b"
 }
 
 variable "openai_chat_model" {
