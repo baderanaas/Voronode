@@ -93,6 +93,8 @@ class Settings(BaseSettings):
     jwt_secret_key: str
     jwt_algorithm: Literal["HS256", "HS384", "HS512"] = "HS256"
     jwt_expiry_minutes: int = 60 * 24  # 24 hours
+    login_max_failures_per_user: int = 5
+    login_failure_window_seconds: int = 15 * 60
 
     # General
     log_level: str = "INFO"
