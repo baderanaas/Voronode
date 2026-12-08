@@ -1,5 +1,5 @@
 """
-BudgetUploadTool - Extract and store an Excel/CSV budget.
+BudgetUploadTool - Extract an Excel/CSV budget and store it, or hold it for review.
 
 Used by UploadAgent to process budget files provided via temp path.
 """
@@ -15,7 +15,7 @@ logger = get_logger(__name__)
 class BudgetUploadTool:
     """
     Tool that runs the full budget ingestion pipeline:
-    Excel/CSV → extract → validate → Neo4j
+    Excel/CSV → extract → validate → Neo4j, or quarantine for review when validation warns
 
     Action format: "process|file_id=<id>"; UploadAgent resolves the id to file_path.
     """
@@ -40,7 +40,8 @@ class BudgetUploadTool:
             file_path: Server path of a file this request saved, resolved by UploadAgent
 
         Returns:
-            Dict with status, budget_id, project_name, total_allocated, summary
+            Dict with status (success | quarantined | failed), budget_id,
+            project_name, total_allocated, summary; document_id when quarantined
         """
         logger.debug("budget_upload_tool_run", action=action[:100])
 
@@ -88,7 +89,37 @@ class BudgetUploadTool:
                 for line_data in budget_data["budget_lines"]
             ]
 
-            # --- Step 3: Insert into Neo4j ---
+            from backend.services import document_review
+            warnings = document_review.clean_warnings(budget.validation_warnings)
+            budget.validation_warnings = warnings
+            details = {
+                "budget_id": budget.id,
+                "project_id": budget.project_id,
+                "project_name": budget.project_name,
+                "total_allocated": float(budget.total_allocated),
+                "total_spent": float(budget.total_spent),
+                "line_count": budget.line_count,
+            }
+
+            # --- Step 3: Hold for review when validation warns ---
+            if warnings:
+                state = document_review.quarantine_document(
+                    "budget",
+                    {
+                        "budget": budget.model_dump(mode="json"),
+                        "budget_lines": [line.model_dump(mode="json") for line in budget_lines],
+                    },
+                    warnings,
+                    user_id=user_id,
+                )
+                label = f"Budget for {budget.project_name}"
+                return {
+                    **document_review.quarantined_result(state, label),
+                    **details,
+                    "warnings": warnings,
+                }
+
+            # --- Step 4: Insert into Neo4j ---
             from backend.services.graph_builder import GraphBuilder
             graph_builder = GraphBuilder()
             budget_id = graph_builder.insert_budget(budget, budget_lines, user_id=user_id)
@@ -97,8 +128,6 @@ class BudgetUploadTool:
                 f"Budget for {budget.project_name} with total allocation of "
                 f"${float(budget.total_allocated):,.2f} processed and stored (ID: {budget_id})."
             )
-            if budget.validation_warnings:
-                summary += f" {len(budget.validation_warnings)} validation warning(s) noted."
 
             logger.debug(
                 "budget_upload_tool_success",
@@ -106,16 +135,7 @@ class BudgetUploadTool:
                 project_name=budget.project_name,
             )
 
-            return {
-                "status": "success",
-                "budget_id": budget.id,
-                "project_id": budget.project_id,
-                "project_name": budget.project_name,
-                "total_allocated": float(budget.total_allocated),
-                "total_spent": float(budget.total_spent),
-                "line_count": budget.line_count,
-                "summary": summary,
-            }
+            return {"status": "success", **details, "summary": summary}
 
         except Exception as e:
             logger.error("budget_upload_tool_failed", file_path=file_path, error=str(e))

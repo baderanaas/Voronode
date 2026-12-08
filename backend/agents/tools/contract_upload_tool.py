@@ -1,5 +1,5 @@
 """
-ContractUploadTool - Extract and store a PDF contract.
+ContractUploadTool - Extract a PDF contract and store it, or hold it for review.
 
 Used by UploadAgent to process contract files provided via temp path.
 """
@@ -14,7 +14,7 @@ logger = get_logger(__name__)
 class ContractUploadTool:
     """
     Tool that runs the full contract ingestion pipeline:
-    PDF → extract → validate → Neo4j
+    PDF → extract → validate → Neo4j, or quarantine for review when validation warns
 
     Action format: "process|file_id=<id>"; UploadAgent resolves the id to file_path.
     """
@@ -39,7 +39,8 @@ class ContractUploadTool:
             file_path: Server path of a file this request saved, resolved by UploadAgent
 
         Returns:
-            Dict with status, contract_id, contractor_name, value, summary
+            Dict with status (success | quarantined | failed), contract_id,
+            contractor_name, value, summary; document_id when quarantined
         """
         logger.debug("contract_upload_tool_run", action=action[:100])
 
@@ -65,7 +66,28 @@ class ContractUploadTool:
             warnings = extractor.validate_extracted_contract(contract_data)
             contract = extractor._build_contract_model(contract_data, warnings)
 
-            # --- Step 3: Insert into Neo4j ---
+            from backend.services import document_review
+            warnings = document_review.clean_warnings(warnings)
+            details = {
+                "contract_id": contract.id,
+                "contractor_name": contract.contractor_name,
+                "project_name": contract.project_name,
+                "value": float(contract.value),
+                "warnings": warnings,
+            }
+
+            # --- Step 3: Hold for review when validation warns ---
+            if warnings:
+                state = document_review.quarantine_document(
+                    "contract",
+                    {"contract": contract.model_dump(mode="json")},
+                    warnings,
+                    user_id=user_id,
+                )
+                label = f"Contract {contract.id} with {contract.contractor_name}"
+                return {**document_review.quarantined_result(state, label), **details}
+
+            # --- Step 4: Insert into Neo4j ---
             from backend.services.graph_builder import GraphBuilder
             graph_builder = GraphBuilder()
             contract_id = graph_builder.insert_contract(contract, user_id=user_id)
@@ -74,8 +96,6 @@ class ContractUploadTool:
                 f"Contract {contract.id} with {contract.contractor_name} "
                 f"for ${contract.value:,.2f} processed and stored."
             )
-            if warnings:
-                summary += f" {len(warnings)} extraction warning(s) noted."
 
             logger.debug(
                 "contract_upload_tool_success",
@@ -83,15 +103,7 @@ class ContractUploadTool:
                 contractor_name=contract.contractor_name,
             )
 
-            return {
-                "status": "success",
-                "contract_id": contract.id,
-                "contractor_name": contract.contractor_name,
-                "project_name": contract.project_name,
-                "value": float(contract.value),
-                "warnings": warnings,
-                "summary": summary,
-            }
+            return {"status": "success", **details, "summary": summary}
 
         except Exception as e:
             logger.error("contract_upload_tool_failed", file_path=file_path, error=str(e))

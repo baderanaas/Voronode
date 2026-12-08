@@ -84,8 +84,8 @@ The planner picks one of two execution strategies per query:
 | `graph_explorer_tool.py` | Explore Neo4j schema and relationships |
 | `compliance_check_tool.py` | Ad-hoc contract compliance checks |
 | `invoice_upload_tool.py` | Runs an uploaded invoice PDF through the LangGraph ingestion workflow (compliance audit, quarantine for review) |
-| `contract_upload_tool.py` | Extracts and stores a contract PDF |
-| `budget_upload_tool.py` | Extracts and stores a budget PDF |
+| `contract_upload_tool.py` | Extracts a contract PDF; stores it, or quarantines it for review when validation warns |
+| `budget_upload_tool.py` | Extracts an Excel/CSV budget; stores it, or quarantines it for review when validation warns |
 
 ### Prompts (`prompts/`)
 
