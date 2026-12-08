@@ -254,6 +254,7 @@ class TestChromaDBEmbedding:
         invoice_text = "Invoice INV-2024-0001, concrete work, $5000"
 
         chroma_client.add_document(
+            user_id="integration-test-user",
             collection_name="invoices",
             doc_id=invoice_id,
             text=invoice_text,
@@ -261,11 +262,17 @@ class TestChromaDBEmbedding:
         )
 
         # Verify embedding was created (basic connectivity test)
-        collection = chroma_client.client.get_collection("invoices")
-        result = collection.get(ids=[invoice_id])
+        own = chroma_client.search(
+            "invoices", "concrete work", where={"invoice_number": "INV-2024-0001"},
+            user_id="integration-test-user",
+        )
+        other = chroma_client.search(
+            "invoices", "concrete work", where={"invoice_number": "INV-2024-0001"},
+            user_id="integration-test-other-user",
+        )
 
-        assert result is not None
-        assert len(result["ids"]) > 0
+        assert f"integration-test-user:{invoice_id}" in own["ids"][0]
+        assert other["ids"][0] == []
 
 
 class TestServiceConnectivity:
