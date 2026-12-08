@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from neo4j.time import Date as Neo4jDate
 
 from backend.auth.dependencies import get_current_user
+from backend.api.errors import public_error
 from backend.core.cache import TTLCache
 from backend.graph.client import get_shared_neo4j_client
 
@@ -118,7 +119,7 @@ def get_analytics_dashboard(
 
     except Exception as e:
         logger.error("analytics_neo4j_failed", error=str(e))
-        raise HTTPException(status_code=500, detail=f"Analytics query failed: {e}")
+        raise HTTPException(status_code=500, detail=public_error("Analytics query failed"))
 
     # ── Compute Invoice Aging Buckets ─────────────────────────────────────────
     today = datetime.now(timezone.utc).date()

@@ -14,6 +14,7 @@ from fastapi.concurrency import iterate_in_threadpool, run_in_threadpool
 from backend.agents.orchestrator import create_multi_agent_graph
 from backend.api.schemas import ChatResponse, ChatStreamEvent
 from backend.auth.dependencies import get_current_user
+from backend.api.errors import public_error
 from backend.core.config import settings
 from backend.memory.conversation_store import ConversationStore
 from backend.memory.mem0_client import Mem0Client
@@ -274,13 +275,13 @@ async def chat(
     except Exception as e:
         logger.error("chat_request_failed", error=str(e))
         return ChatResponse(
-            response=f"I encountered an error while processing your request: {str(e)}",
+            response=public_error("I encountered an error while processing your request."),
             display_format="text",
             display_data=None,
             route="generic_response",
             execution_mode=None,
             metadata={
-                "error": str(e),
+                "error": public_error("Request failed"),
                 "processing_time_seconds": round(time.time() - start_time, 2),
             },
             session_id=session_id,
@@ -598,8 +599,10 @@ async def chat_stream(
             error_event = ChatStreamEvent(
                 event="error",
                 data={
-                    "error": str(e),
-                    "message": f"I encountered an error while processing your request: {str(e)}",
+                    "error": public_error("Request failed"),
+                    "message": public_error(
+                        "I encountered an error while processing your request."
+                    ),
                 },
                 timestamp=datetime.now(timezone.utc),
             )

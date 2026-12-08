@@ -14,6 +14,7 @@ from backend.api.schemas import (
     WorkflowStatusResponse,
 )
 from backend.auth.dependencies import get_current_user
+from backend.api.errors import public_error
 from backend.services.workflow_manager import NothingToApprove, WorkflowManager
 
 router = APIRouter(prefix="/workflows", tags=["workflows"])
@@ -59,7 +60,7 @@ def get_quarantined_workflows(current_user: dict = Depends(get_current_user)):
     except Exception as e:
         logger.error("quarantined_workflows_failed", error=str(e))
         raise HTTPException(
-            status_code=500, detail=f"Failed to retrieve quarantined workflows: {e}"
+            status_code=500, detail=public_error("Failed to retrieve quarantined workflows")
         )
 
 
@@ -112,7 +113,7 @@ def resume_workflow(
         raise HTTPException(status_code=404, detail="Workflow not found")
     except Exception as e:
         logger.error("workflow_resume_failed", document_id=document_id, error=str(e))
-        raise HTTPException(status_code=500, detail=f"Failed to resume workflow: {e}")
+        raise HTTPException(status_code=500, detail=public_error("Failed to resume workflow"))
 
 
 @router.get("/{document_id}/status", response_model=WorkflowStatusResponse)
@@ -141,7 +142,7 @@ def get_workflow_status(
     except Exception as e:
         logger.error("workflow_status_failed", document_id=document_id, error=str(e))
         raise HTTPException(
-            status_code=500, detail=f"Failed to get workflow status: {e}"
+            status_code=500, detail=public_error("Failed to get workflow status")
         )
 
 
@@ -160,7 +161,7 @@ def list_workflows(
         )
     except Exception as e:
         logger.error("workflows_list_failed", error=str(e))
-        raise HTTPException(status_code=500, detail=f"Failed to list workflows: {e}")
+        raise HTTPException(status_code=500, detail=public_error("Failed to list workflows"))
 
 
 @router.get("/{workflow_id}")
@@ -179,4 +180,4 @@ def get_workflow(
         raise
     except Exception as e:
         logger.error("workflow_get_failed", workflow_id=workflow_id, error=str(e))
-        raise HTTPException(status_code=500, detail=f"Failed to get workflow: {e}")
+        raise HTTPException(status_code=500, detail=public_error("Failed to get workflow"))
