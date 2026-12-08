@@ -430,7 +430,9 @@ def quarantine_node(state: WorkflowState) -> Dict[str, Any]:
     risk_level = state.get("risk_level", "unknown")
     compliance_anomalies = state.get("compliance_anomalies", [])
 
-    if state.get("compliance_audit_failed"):
+    if (state.get("human_feedback") or {}).get("approved") and not state.get("graph_updated"):
+        pause_reason = "Storing the approved invoice failed; approve again to retry"
+    elif state.get("compliance_audit_failed"):
         pause_reason = "Compliance audit failed; invoice not checked against its contract"
     elif retry_count >= max_retries:
         pause_reason = f"Max retries ({max_retries}) exceeded"

@@ -246,12 +246,14 @@ def route_after_review(
 
 def should_continue_after_graph(
     state: WorkflowState,
-) -> Literal["embed", "error"]:
+) -> Literal["embed", "error", "quarantine"]:
     """
     Route after insert_graph_node.
 
     Logic:
     - If graph_updated == True → "embed" (proceed to ChromaDB)
+    - Insert failed after a reviewer approved → "quarantine" (stay in the
+      queue so the reviewer can approve again)
     - Otherwise → "error" (the invoice was not stored, so the run must not
       finalize as completed)
 
@@ -271,9 +273,14 @@ def should_continue_after_graph(
         )
         return "embed"
 
+    route = "quarantine" if _approved_by_reviewer(state) else "error"
     logger.warning(
         "routing_graph_failed",
         document_id=state["document_id"],
-        route="error",
+        route=route,
     )
-    return "error"
+    return route
+
+
+def _approved_by_reviewer(state: WorkflowState) -> bool:
+    return bool((state.get("human_feedback") or {}).get("approved"))

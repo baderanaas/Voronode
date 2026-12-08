@@ -184,3 +184,41 @@ def test_failed_graph_insert_ends_failed_not_completed():
     assert calls[-2:] == ["insert_graph", "error_handler"]
     assert "finalize" not in calls
     assert final["status"] == "failed"
+
+
+def test_failed_insert_after_approval_stays_quarantined_for_retry():
+    calls = []
+    inserts = iter([{"graph_updated": False}, {"graph_updated": True, "neo4j_id": "neo-1"}])
+    fakes = _fake_nodes(calls)
+    fakes["insert_graph_node"] = lambda s: calls.append("insert_graph") or next(inserts)
+    del fakes["should_continue_after_graph"]  # use the real routing
+
+    saved = {}
+    store = MagicMock()
+    store.save_workflow.side_effect = lambda doc_id, state, user_id: saved.update(
+        {doc_id: {"user_id": user_id, "state": state}}
+    )
+    store.get_workflow.side_effect = lambda doc_id: saved.get(doc_id)
+
+    with patch.multiple(invoice_workflow, **fakes):
+        graph = invoice_workflow.create_invoice_workflow_graph().compile(
+            checkpointer=MemorySaver()
+        )
+    with patch(
+        "backend.services.workflow_manager.compile_workflow_with_checkpoints", return_value=graph
+    ), patch("backend.services.workflow_manager.WorkflowStore", return_value=store):
+        from backend.services.workflow_manager import WorkflowManager
+
+        manager = WorkflowManager()
+        doc_id = manager.execute_sync(Path("invoice.pdf"), user_id="user-a")["document_id"]
+
+        failed = manager.resume_workflow(doc_id, {"approved": True}, user_id="user-a")
+        assert failed["status"] == "quarantined"
+        assert failed["paused"] is True
+        assert "approve again" in failed["pause_reason"]
+        assert "error_handler" not in calls
+
+        retried = manager.resume_workflow(doc_id, {"approved": True}, user_id="user-a")
+
+    assert retried["status"] == "completed"
+    assert retried["neo4j_id"] == "neo-1"

@@ -33,6 +33,7 @@ PDF Upload
 [insert_graph]          ← Neo4j: Invoice, LineItem, Contractor, Project nodes
     ├── stored ──→ [embed_vector]
     └── failed ──→ [error_handler]   ← status = failed
+                   (after a reviewer approved: back to [quarantine] to retry)
     ↓
 [embed_vector]          ← ChromaDB: full-text embedding
     ↓
