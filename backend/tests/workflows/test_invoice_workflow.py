@@ -255,7 +255,7 @@ def test_quarantine_retrieval(mock_get_pool):
 
 
 @patch("backend.services.workflow_manager.compile_workflow_with_checkpoints")
-@patch("backend.storage.workflow_store.WorkflowStore")
+@patch("backend.services.workflow_manager.WorkflowStore")
 def test_workflow_manager_execute_sync(mock_store, mock_compile):
     """Test WorkflowManager synchronous execution."""
     mock_workflow = Mock()
@@ -271,11 +271,16 @@ def test_workflow_manager_execute_sync(mock_store, mock_compile):
         {"extract_text": {"raw_text": "text"}},
         {"finalize": mock_final_state},
     ]
+    mock_workflow.get_state.return_value = Mock(values=mock_final_state)
     mock_compile.return_value = mock_workflow
-    mock_store.return_value = Mock()
+    store = mock_store.return_value
 
     manager = WorkflowManager()
     result = manager.execute_sync(Path("/tmp/test.pdf"), user_id="user-a")
 
-    assert result is not None
+    assert result["status"] == "completed"
+    assert result["extracted_data"] == {"invoice_number": "INV-001"}
     mock_workflow.stream.assert_called_once()
+    saved_id, saved_state = store.save_workflow.call_args.args
+    assert saved_state["status"] == "completed"
+    assert store.save_workflow.call_args.kwargs == {"user_id": "user-a"}
