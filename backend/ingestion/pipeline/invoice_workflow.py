@@ -27,6 +27,7 @@ from backend.ingestion.pipeline.routing import (
     route_by_validation_severity,
     route_by_compliance_severity,
     should_continue_after_graph,
+    route_after_review,
 )
 from backend.core.config import settings
 
@@ -112,7 +113,11 @@ def create_invoice_workflow_graph() -> StateGraph:
 
     # Terminal edges
     workflow.add_edge("finalize", END)
-    workflow.add_edge("quarantine", END)
+    workflow.add_conditional_edges(
+        "quarantine",
+        route_after_review,
+        {"approved": "insert_graph", "corrected": "validate", "rejected": END, "wait": END},
+    )
     workflow.add_edge("error_handler", END)
 
     return workflow

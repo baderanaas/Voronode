@@ -128,8 +128,8 @@ def test_resume_restores_owner_on_legacy_state(mock_compile, mock_store_cls):
 
     WorkflowManager().resume_workflow("d1", {"approved": True}, user_id="user-a")
 
-    streamed_state = workflow.stream.call_args.args[0]
-    assert streamed_state["user_id"] == "user-a"
+    seeded_state = workflow.update_state.call_args.args[1]
+    assert seeded_state["user_id"] == "user-a"
 
 
 @pytest.fixture

@@ -185,15 +185,13 @@ class WorkflowManager:
             raise ValueError(f"Workflow is not paused: {document_id}")
 
         # Apply human feedback
-        state["human_feedback"] = human_feedback
-        state["paused"] = False
+        updates = {"human_feedback": human_feedback, "paused": False}
 
         # Handle approval
         if human_feedback.get("approved"):
             # Override anomalies and risk level if approved
-            state["risk_level"] = "low"
-            state["anomalies"] = []
-            state["compliance_audit_failed"] = False
+            updates["risk_level"] = "low"
+            updates["compliance_audit_failed"] = False
 
             logger.debug(
                 "workflow_approved_by_human",
@@ -202,26 +200,28 @@ class WorkflowManager:
         elif human_feedback.get("corrections"):
             # Apply corrections to extracted_data
             corrections = human_feedback["corrections"]
-            if state.get("extracted_data"):
-                state["extracted_data"].update(corrections)
+            updates["extracted_data"] = {**(state.get("extracted_data") or {}), **corrections}
 
             # Reset retry count to allow re-validation
-            state["retry_count"] = 0
+            updates["retry_count"] = 0
 
             logger.debug(
                 "workflow_corrections_applied",
                 document_id=document_id,
                 corrections=corrections,
             )
+        else:
+            updates["status"] = "rejected"
 
         # Resume execution from quarantine checkpoint
         config = {"configurable": {"thread_id": document_id}}
 
         try:
             current_node = None
+            self._record_review(config, state, updates)
 
             # Continue workflow from quarantine
-            for state_update in self.workflow.stream(state, config):
+            for state_update in self.workflow.stream(None, config):
                 if state_update:
                     current_node = list(state_update.keys())[0] if state_update else "unknown"
 
@@ -271,6 +271,22 @@ class WorkflowManager:
             self.store.save_workflow(document_id, error_state, user_id=stored_user_id)
 
             return error_state
+
+    def _record_review(
+        self, config: Dict[str, Any], stored_state: Dict[str, Any], updates: Dict[str, Any]
+    ) -> None:
+        """Write the reviewer's decision as the quarantine node's output.
+
+        The run then continues from quarantine instead of restarting. Only the
+        changed fields are written, so append-only fields such as anomalies are
+        not re-added. A thread with no checkpoint (saved before checkpointing)
+        is seeded with the stored state first.
+        """
+        snapshot = self.workflow.get_state(config)
+        values = updates
+        if not (snapshot and snapshot.values):
+            values = {**stored_state, **updates}
+        self.workflow.update_state(config, values, as_node="quarantine")
 
     def get_workflow_status(self, document_id: str) -> Optional[Dict[str, Any]]:
         """

@@ -1,0 +1,161 @@
+"""Resuming a quarantined invoice continues from the review, not from the start."""
+
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import pytest
+from langgraph.checkpoint.memory import MemorySaver
+
+from backend.ingestion.pipeline import invoice_workflow
+
+
+def _fake_nodes(calls):
+    def node(name, update):
+        def run(state):
+            calls.append(name)
+            return update(state) if callable(update) else dict(update)
+
+        return run
+
+    return {
+        "extract_text_node": node("extract_text", {"raw_text": "text"}),
+        "structure_invoice_node": node(
+            "structure_invoice", {"extracted_data": {"invoice_number": "INV-1", "bad": True}}
+        ),
+        "validate_invoice_node": node(
+            "validate",
+            lambda s: {
+                "anomalies": [{"type": "validation"}],
+                "risk_level": "medium" if s["extracted_data"].get("medium") else "low",
+            },
+        ),
+        "compliance_audit_node": node(
+            "compliance_audit",
+            lambda s: {
+                "anomalies": [{"type": "compliance"}],
+                "risk_level": "critical" if s["extracted_data"].get("bad") else "low",
+            },
+        ),
+        "critic_agent_node": node("critic", {}),
+        "insert_graph_node": node("insert_graph", {"graph_updated": True}),
+        "embed_vector_node": node("embed", {}),
+        "finalize_node": node("finalize", {"status": "completed"}),
+        "error_handler_node": node("error_handler", {"status": "failed"}),
+        "check_for_critical_failure": lambda s: "continue",
+        "should_retry_extraction": lambda s: "validate",
+        "route_by_compliance_severity": lambda s: "quarantine"
+        if s["extracted_data"].get("bad")
+        else "clean",
+        "should_continue_after_graph": lambda s: "embed",
+    }
+
+
+def _graph(calls):
+    """The real workflow wiring with fake nodes and an in-memory checkpointer."""
+    with patch.multiple(invoice_workflow, **_fake_nodes(calls)):
+        return invoice_workflow.create_invoice_workflow_graph().compile(checkpointer=MemorySaver())
+
+
+@pytest.fixture
+def quarantined():
+    """A WorkflowManager whose one invoice has run up to quarantine."""
+    calls = []
+    graph = _graph(calls)
+
+    saved = {}
+    store = MagicMock()
+    store.save_workflow.side_effect = lambda doc_id, state, user_id: saved.update(
+        {doc_id: {"user_id": user_id, "state": state}}
+    )
+    store.get_workflow.side_effect = lambda doc_id: saved.get(doc_id)
+
+    with patch(
+        "backend.services.workflow_manager.compile_workflow_with_checkpoints", return_value=graph
+    ), patch("backend.services.workflow_manager.WorkflowStore", return_value=store):
+        from backend.services.workflow_manager import WorkflowManager
+
+        manager = WorkflowManager()
+        state = manager.execute_sync(Path("invoice.pdf"), user_id="user-a")
+
+    assert state["status"] == "quarantined"
+    calls.clear()
+    return manager, state["document_id"], calls
+
+
+def test_approval_continues_after_quarantine(quarantined):
+    manager, doc_id, calls = quarantined
+
+    final = manager.resume_workflow(doc_id, {"approved": True}, user_id="user-a")
+
+    assert calls == ["insert_graph", "embed", "finalize"]
+    assert final["status"] == "completed"
+    assert final["paused"] is False
+
+
+def test_approval_does_not_duplicate_anomalies(quarantined):
+    manager, doc_id, _ = quarantined
+
+    final = manager.resume_workflow(doc_id, {"approved": True}, user_id="user-a")
+
+    assert [a["type"] for a in final["anomalies"]] == ["validation", "compliance"]
+
+
+def test_corrections_revalidate_corrected_data(quarantined):
+    manager, doc_id, calls = quarantined
+
+    final = manager.resume_workflow(
+        doc_id, {"approved": False, "corrections": {"bad": False}}, user_id="user-a"
+    )
+
+    assert calls[:2] == ["validate", "compliance_audit"]
+    assert "extract_text" not in calls
+    assert final["extracted_data"]["bad"] is False
+    assert final["status"] == "completed"
+
+
+def test_corrections_that_fail_again_wait_for_new_review(quarantined):
+    manager, doc_id, calls = quarantined
+
+    final = manager.resume_workflow(
+        doc_id, {"approved": False, "corrections": {"note": "x"}}, user_id="user-a"
+    )
+
+    assert "insert_graph" not in calls
+    assert final["status"] == "quarantined"
+    assert final["paused"] is True
+
+
+def test_rejection_stops_without_inserting(quarantined):
+    manager, doc_id, calls = quarantined
+
+    final = manager.resume_workflow(doc_id, {"approved": False}, user_id="user-a")
+
+    assert calls == []
+    assert final["status"] == "rejected"
+    assert final["paused"] is False
+
+
+def test_approval_resumes_workflow_without_checkpoint(quarantined):
+    """Workflows saved before checkpointing are seeded from the stored state."""
+    manager, doc_id, calls = quarantined
+    manager.workflow = _graph(calls)
+
+    final = manager.resume_workflow(doc_id, {"approved": True}, user_id="user-a")
+
+    assert calls == ["insert_graph", "embed", "finalize"]
+    assert final["status"] == "completed"
+    assert [a["type"] for a in final["anomalies"]] == ["validation", "compliance"]
+
+
+def test_corrections_needing_more_work_are_not_re_extracted(quarantined):
+    """Medium-risk corrected data goes back to a human, not the LLM critic loop."""
+    manager, doc_id, calls = quarantined
+
+    final = manager.resume_workflow(
+        doc_id, {"approved": False, "corrections": {"bad": False, "medium": True}}, user_id="user-a"
+    )
+
+    assert calls == ["validate"]
+    assert final["status"] == "quarantined"
+    assert final["extracted_data"]["medium"] is True
+    assert final["human_feedback"] is None

@@ -432,6 +432,7 @@ def quarantine_node(state: WorkflowState) -> Dict[str, Any]:
         "pause_reason": pause_reason,
         "quarantine_reason": pause_reason,
         "status": "quarantined",
+        "human_feedback": None,
     }
 
 
