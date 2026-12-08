@@ -527,7 +527,7 @@ def embed_vector_node(state: WorkflowState) -> Dict[str, Any]:
 
         chroma_client.add_document(
             collection_name="invoices",
-            doc_id=state.get("neo4j_id", state["document_id"]),
+            doc_id=state.get("neo4j_id") or state["document_id"],
             text=invoice_text,
             metadata={
                 "invoice_number": invoice_data.get("invoice_number"),
@@ -535,6 +535,7 @@ def embed_vector_node(state: WorkflowState) -> Dict[str, Any]:
                 "amount": float(invoice_data.get("total_amount", 0)),
                 "contractor_name": invoice_data.get("contractor_name", "Unknown"),
             },
+            user_id=_require_user_id(state),
         )
 
         logger.debug(

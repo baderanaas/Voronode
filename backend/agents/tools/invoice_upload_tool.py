@@ -97,6 +97,7 @@ class InvoiceUploadTool:
                         "amount": float(invoice.amount),
                         "contractor_id": invoice.contractor_id,
                     },
+                    user_id=user_id,
                 )
                 logger.debug("invoice_upload_tool_embedded", invoice_id=invoice_id)
             except Exception as embed_err:

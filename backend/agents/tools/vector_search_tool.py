@@ -34,7 +34,8 @@ class VectorSearchTool:
         action: str = "",
         collection: str = "invoices",
         n_results: int = 5,
-        user_id: str = "default_user",
+        *,
+        user_id: str,
         **kwargs
     ) -> Dict[str, Any]:
         """
@@ -43,7 +44,7 @@ class VectorSearchTool:
         Args:
             query: User's original query
             action: Specific search action (e.g., "Search for electrical work invoices")
-            collection: Collection to search ("invoices", "contracts", "budgets")
+            collection: Collection to search ("invoices", "contracts", "emails")
             n_results: Number of results to return (default 5)
             **kwargs: Additional context (e.g., previous_results)
 
@@ -72,7 +73,7 @@ class VectorSearchTool:
                 collection_name=collection,
                 query_text=search_query,
                 n_results=n_results,
-                where={"user_id": {"$eq": user_id}},
+                user_id=user_id,
             )
 
             # Format results
@@ -108,42 +109,3 @@ class VectorSearchTool:
                 "collection": collection,
                 "status": "failed",
             }
-
-    def search_invoices(self, query: str, n_results: int = 5) -> Dict[str, Any]:
-        """
-        Search invoices by semantic similarity.
-
-        Args:
-            query: Natural language search query
-            n_results: Number of results to return
-
-        Returns:
-            Search results with invoice metadata
-        """
-        return self.run(query=query, collection="invoices", n_results=n_results)
-
-    def search_contracts(self, query: str, n_results: int = 5) -> Dict[str, Any]:
-        """
-        Search contracts by semantic similarity.
-
-        Args:
-            query: Natural language search query
-            n_results: Number of results to return
-
-        Returns:
-            Search results with contract metadata
-        """
-        return self.run(query=query, collection="contracts", n_results=n_results)
-
-    def search_budgets(self, query: str, n_results: int = 5) -> Dict[str, Any]:
-        """
-        Search budgets by semantic similarity.
-
-        Args:
-            query: Natural language search query
-            n_results: Number of results to return
-
-        Returns:
-            Search results with budget metadata
-        """
-        return self.run(query=query, collection="budgets", n_results=n_results)
