@@ -200,7 +200,8 @@ class WorkflowManager:
             }
 
         # Apply human feedback
-        updates = {"human_feedback": human_feedback, "paused": False}
+        # graph_insert_failed is reset so a later quarantine reports its own reason.
+        updates = {"human_feedback": human_feedback, "paused": False, "graph_insert_failed": False}
 
         # Handle approval
         if human_feedback.get("approved") and not state.get("extracted_data"):

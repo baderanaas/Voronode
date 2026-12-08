@@ -172,3 +172,14 @@ def test_should_continue_after_graph_failure_after_approval():
     }
 
     assert should_continue_after_graph(state) == "quarantine"
+
+
+def test_should_continue_after_graph_failure_after_corrections():
+    """A corrected invoice whose insert fails goes back to quarantine for a retry."""
+    state = {
+        "document_id": "test-123",
+        "graph_updated": False,
+        "human_feedback": {"approved": False, "corrections": {"total_amount": 10}},
+    }
+
+    assert should_continue_after_graph(state) == "quarantine"

@@ -33,7 +33,7 @@ PDF Upload
 [insert_graph]          ← Neo4j: Invoice, LineItem, Contractor, Project nodes
     ├── stored ──→ [embed_vector]
     └── failed ──→ [error_handler]   ← status = failed
-                   (after a reviewer approved: back to [quarantine] to retry)
+                   (after a reviewer approved or corrected it: back to [quarantine] to retry)
     ↓
 [embed_vector]          ← ChromaDB: full-text embedding
     ↓
@@ -162,7 +162,9 @@ Contract violations detected during `compliance_audit`:
 
 - State is checkpointed to Postgres at each node via `PostgresSaver` (`settings.database_url`)
 - Quarantined documents are surfaced via `GET /api/workflows/quarantined`
-- Human reviewers can correct and resume via `POST /api/workflows/{document_id}/resume`
+- Human reviewers can approve, reject, or correct and resume an invoice via `POST /api/workflows/{document_id}/resume`
+- Contracts and budgets in the same queue (`services/document_review.py`) can only be approved or rejected; corrections return 409
+- If storing fails after a reviewer approved or corrected a document, it stays quarantined so it can be approved again
 - The workflow reloads the last checkpoint and continues from the quarantine node
 
 ---
