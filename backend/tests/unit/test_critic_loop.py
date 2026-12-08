@@ -9,7 +9,7 @@ from langgraph.checkpoint.memory import MemorySaver
 from backend.ingestion.pipeline import invoice_workflow, nodes
 
 
-def _run(structure_results, critic_error=RuntimeError("groq down")):
+def _run(structure_results, critic_error=RuntimeError("groq down"), validate=None):
     """Run the real graph up to quarantine with fake I/O at both ends."""
     extractor = Mock()
     extractor.structure_invoice.side_effect = structure_results
@@ -30,7 +30,8 @@ def _run(structure_results, critic_error=RuntimeError("groq down")):
         "structure_invoice_node": track("structure_invoice", nodes.structure_invoice_node),
         "critic_agent_node": track("critic", nodes.critic_agent_node),
         "validate_invoice_node": track(
-            "validate", lambda s: {"risk_level": "medium", "anomalies": [{"type": "x"}]}
+            "validate",
+            validate or (lambda s: {"risk_level": "medium", "anomalies": [{"type": "x"}]}),
         ),
         "quarantine_node": track("quarantine", lambda s: {"status": "quarantined"}),
     }
@@ -122,3 +123,54 @@ def test_resume_route_returns_409_for_approval_without_data():
         response = TestClient(app).post("/api/workflows/d1/resume", json={"approved": True})
 
     assert response.status_code == 409
+
+
+def _validate_with(found):
+    """Real validate node; each run reports the next anomaly list in *found*."""
+    runs = iter(found)
+
+    def validate(state):
+        anomalies = [Mock(to_dict=Mock(return_value={"type": t, "severity": "medium"}))
+                     for t in next(runs)]
+        with patch.object(nodes, "_dict_to_invoice"), \
+             patch.object(nodes, "InvoiceValidator") as validator:
+            validator.return_value.validate_invoice.return_value = anomalies
+            return nodes.validate_invoice_node(state)
+
+    return validate
+
+
+def test_retry_replaces_the_previous_attempts_anomalies():
+    good = {"invoice_number": "INV-1"}
+    with patch.object(nodes, "_calculate_risk_level", return_value="medium"):
+        final, calls, _ = _run(
+            [good] * 4, critic_error=None,
+            validate=_validate_with([["math_error"], ["math_error"], ["math_error"], ["date_error"]]),
+        )
+
+    assert calls.count("validate") == 4
+    assert [a["type"] for a in final["anomalies"]] == ["date_error"]
+
+
+def test_failed_retry_clears_the_previous_attempts_anomalies():
+    good = {"invoice_number": "INV-1"}
+    with patch.object(nodes, "_calculate_risk_level", return_value="medium"):
+        final, _, _ = _run([good, RuntimeError("groq down"), RuntimeError("groq down"),
+                            RuntimeError("groq down")],
+                           validate=_validate_with([["math_error"]]))
+
+    assert final["status"] == "quarantined"
+    assert final["anomalies"] == []
+
+
+def test_validation_crash_clears_the_previous_attempts_anomalies():
+    from langgraph.types import Overwrite
+
+    with patch.object(nodes, "_dict_to_invoice", side_effect=KeyError("date")):
+        update = nodes.validate_invoice_node(
+            {"document_id": "d1", "extracted_data": {"invoice_number": "INV-1"},
+             "anomalies": [{"type": "stale"}]}
+        )
+
+    assert isinstance(update["anomalies"], Overwrite)
+    assert update["anomalies"].value == []

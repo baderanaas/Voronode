@@ -3,6 +3,9 @@
 from pathlib import Path
 from typing import Dict, Any
 from datetime import datetime
+
+from langgraph.types import Overwrite
+
 from backend.core.logging import get_logger
 
 from backend.core.state import WorkflowState
@@ -85,7 +88,7 @@ def structure_invoice_node(state: WorkflowState) -> Dict[str, Any]:
     Returns:
         Updated state with extracted_data or retry feedback. A failed
         attempt clears extracted_data so the previous attempt's data is
-        not validated again.
+        not validated again, and clears its anomalies with it.
     """
     logger.debug(
         "node_structure_invoice_started",
@@ -135,6 +138,7 @@ def structure_invoice_node(state: WorkflowState) -> Dict[str, Any]:
 
         return {
             "extracted_data": None,
+            "anomalies": Overwrite([]),
             "error_history": [error],
         }
 
@@ -147,7 +151,8 @@ def validate_invoice_node(state: WorkflowState) -> Dict[str, Any]:
         state: Current workflow state with extracted_data
 
     Returns:
-        Updated state with anomalies and risk_level
+        Updated state with anomalies and risk_level. The anomalies replace
+        earlier ones, so a retry does not keep the last attempt's findings.
     """
     logger.debug(
         "node_validate_invoice_started",
@@ -175,7 +180,7 @@ def validate_invoice_node(state: WorkflowState) -> Dict[str, Any]:
         )
 
         return {
-            "anomalies": anomaly_dicts,
+            "anomalies": Overwrite(anomaly_dicts),
             "risk_level": risk_level,
             "validation_results": [{
                 "timestamp": datetime.now().isoformat(),
@@ -199,6 +204,7 @@ def validate_invoice_node(state: WorkflowState) -> Dict[str, Any]:
         )
 
         return {
+            "anomalies": Overwrite([]),
             "error_history": [error],
             "status": "failed",
         }
