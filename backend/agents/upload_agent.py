@@ -74,7 +74,7 @@ class UploadAgent:
             Same structure as ExecutorAgent.execute_one_way():
             {
                 "results": [...],
-                "status": "success" | "partial" | "failure",
+                "status": "success" | "pending_review" | "partial" | "failure",
                 "metadata": {
                     "execution_mode": "upload",
                     "execution_time": 1.2,
@@ -174,14 +174,18 @@ class UploadAgent:
 
         execution_time = time.time() - start_time
 
-        # A quarantined document was processed and is waiting for human review.
+        # A quarantined document was processed but is waiting for human review,
+        # not stored: "success" means every document was stored.
         processed_count = sum(1 for r in results if r["status"] in ("success", "quarantined"))
-        if processed_count == len(results) and len(results) > 0:
-            overall_status = "success"
-        elif processed_count > 0:
-            overall_status = "partial"
-        else:
+        quarantined_count = sum(1 for r in results if r["status"] == "quarantined")
+        if not results or processed_count == 0:
             overall_status = "failure"
+        elif processed_count < len(results):
+            overall_status = "partial"
+        elif quarantined_count:
+            overall_status = "pending_review"
+        else:
+            overall_status = "success"
 
         logger.debug(
             "upload_agent_execute_complete",

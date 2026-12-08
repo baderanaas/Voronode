@@ -24,7 +24,7 @@ def _run(final_state, tmp_path):
 def _state(**overrides):
     state = {
         "document_id": "doc-1",
-        "extracted_data": {"invoice_number": "INV-1", "amount": "1200.50"},
+        "extracted_data": {"invoice_number": "INV-1", "total_amount": "1200.50"},
         "anomalies": [],
         "risk_level": "low",
         "neo4j_id": None,
