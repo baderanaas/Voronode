@@ -184,3 +184,111 @@ def test_failed_graph_insert_ends_failed_not_completed():
     assert calls[-2:] == ["insert_graph", "error_handler"]
     assert "finalize" not in calls
     assert final["status"] == "failed"
+
+
+def test_failed_insert_after_approval_stays_quarantined_for_retry():
+    calls = []
+    inserts = iter([
+        {"graph_updated": False, "graph_insert_failed": True},
+        {"graph_updated": True, "graph_insert_failed": False, "neo4j_id": "neo-1"},
+    ])
+    fakes = _fake_nodes(calls)
+    fakes["insert_graph_node"] = lambda s: calls.append("insert_graph") or next(inserts)
+    del fakes["should_continue_after_graph"]  # use the real routing
+
+    saved = {}
+    store = MagicMock()
+    store.save_workflow.side_effect = lambda doc_id, state, user_id: saved.update(
+        {doc_id: {"user_id": user_id, "state": state}}
+    )
+    store.get_workflow.side_effect = lambda doc_id: saved.get(doc_id)
+
+    with patch.multiple(invoice_workflow, **fakes):
+        graph = invoice_workflow.create_invoice_workflow_graph().compile(
+            checkpointer=MemorySaver()
+        )
+    with patch(
+        "backend.services.workflow_manager.compile_workflow_with_checkpoints", return_value=graph
+    ), patch("backend.services.workflow_manager.WorkflowStore", return_value=store):
+        from backend.services.workflow_manager import WorkflowManager
+
+        manager = WorkflowManager()
+        doc_id = manager.execute_sync(Path("invoice.pdf"), user_id="user-a")["document_id"]
+
+        failed = manager.resume_workflow(doc_id, {"approved": True}, user_id="user-a")
+        assert failed["status"] == "quarantined"
+        assert failed["paused"] is True
+        assert "approve again" in failed["pause_reason"]
+        assert "error_handler" not in calls
+
+        retried = manager.resume_workflow(doc_id, {"approved": True}, user_id="user-a")
+
+    assert retried["status"] == "completed"
+    assert retried["neo4j_id"] == "neo-1"
+
+
+def test_failed_insert_after_corrections_stays_quarantined():
+    calls = []
+    fakes = _fake_nodes(calls)
+    fakes["insert_graph_node"] = lambda s: (
+        calls.append("insert_graph") or {"graph_updated": False, "graph_insert_failed": True}
+    )
+    del fakes["should_continue_after_graph"]  # use the real routing
+
+    saved = {}
+    store = MagicMock()
+    store.save_workflow.side_effect = lambda doc_id, state, user_id: saved.update(
+        {doc_id: {"user_id": user_id, "state": state}}
+    )
+    store.get_workflow.side_effect = lambda doc_id: saved.get(doc_id)
+
+    with patch.multiple(invoice_workflow, **fakes):
+        graph = invoice_workflow.create_invoice_workflow_graph().compile(
+            checkpointer=MemorySaver()
+        )
+    with patch(
+        "backend.services.workflow_manager.compile_workflow_with_checkpoints", return_value=graph
+    ), patch("backend.services.workflow_manager.WorkflowStore", return_value=store):
+        from backend.services.workflow_manager import WorkflowManager
+
+        manager = WorkflowManager()
+        doc_id = manager.execute_sync(Path("invoice.pdf"), user_id="user-a")["document_id"]
+
+        corrected = manager.resume_workflow(
+            doc_id, {"approved": False, "corrections": {"bad": False}}, user_id="user-a"
+        )
+        assert "insert_graph" in calls
+        assert "error_handler" not in calls
+        assert corrected["status"] == "quarantined"
+        assert corrected["paused"] is True
+        assert "Storing the reviewed invoice failed" in corrected["pause_reason"]
+
+        # A later correction that fails validation must report that, not the old insert failure.
+        again = manager.resume_workflow(
+            doc_id, {"approved": False, "corrections": {"bad": True}}, user_id="user-a"
+        )
+
+    assert again["status"] == "quarantined"
+    assert "Storing" not in again["pause_reason"]
+
+
+@pytest.mark.parametrize("insert, updated, failed", [
+    (RuntimeError("neo4j down"), False, True),
+    ("neo-1", True, False),
+])
+def test_insert_graph_node_records_whether_the_insert_failed(insert, updated, failed):
+    from backend.ingestion.pipeline import nodes
+
+    builder = MagicMock()
+    if isinstance(insert, Exception):
+        builder.insert_invoice.side_effect = insert
+    else:
+        builder.insert_invoice.return_value = insert
+    state = {"document_id": "doc-1", "user_id": "user-a", "extracted_data": {}}
+
+    with patch.object(nodes, "_dict_to_invoice", return_value=MagicMock()), \
+         patch.object(nodes, "GraphBuilder", return_value=builder):
+        update = nodes.insert_graph_node(state)
+
+    assert update["graph_updated"] is updated
+    assert update["graph_insert_failed"] is failed

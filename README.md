@@ -6,7 +6,7 @@ AI-powered autonomous financial risk and compliance system for construction fina
 
 - **Chat with your financial data** — ask natural language questions about invoices, contracts, budgets, and contractors; agents query Neo4j or ChromaDB and format results as text, tables, or charts
 - **Upload documents** — drop in PDF invoices, contracts, and budgets; an extraction pipeline structures them with LLMs, validates them, runs compliance audits against contract terms, and inserts them into the knowledge graph
-- **Quarantine queue** — high-risk documents are flagged for human review before entering the graph; reviewers can approve, reject, or correct-and-retry
+- **Quarantine queue** — high-risk documents are flagged for human review before entering the graph; reviewers can approve, reject, or (for invoices) correct-and-retry. Contracts and budgets uploaded in chat are held there too when validation warns
 - **Multi-user** — JWT authentication with per-user data isolation across Neo4j, ChromaDB, and conversation history
 
 ## Architecture
@@ -215,7 +215,7 @@ voronode/
 │   │   ├── Chat.py                # Conversational AI + file upload
 │   │   ├── Analytics.py           # Metrics & charts dashboard
 │   │   ├── Graph_Explorer.py      # Interactive Cypher query builder
-│   │   ├── Quarantine_Queue.py    # Invoice review (approve/reject/correct)
+│   │   ├── Quarantine_Queue.py    # Document review (approve/reject; correct for invoices)
 │   │   └── Risk_Feed.py           # Real-time processing monitor
 │   ├── components/                # Anomaly badges, invoice cards, status UI
 │   └── utils/
@@ -348,7 +348,7 @@ Status: completed ✅
 | Method | Path | Description |
 |---|---|---|
 | GET | `/api/workflows/quarantined` | List quarantined documents |
-| POST | `/api/workflows/{id}/resume` | Approve / reject / correct-and-retry |
+| POST | `/api/workflows/{id}/resume` | Approve / reject / correct-and-retry (corrections: invoices only, 409 otherwise) |
 | GET | `/api/workflows/{id}/status` | Poll status |
 
 ### Graph

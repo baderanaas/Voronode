@@ -33,6 +33,7 @@ PDF Upload
 [insert_graph]          ← Neo4j: Invoice, LineItem, Contractor, Project nodes
     ├── stored ──→ [embed_vector]
     └── failed ──→ [error_handler]   ← status = failed
+                   (after a reviewer approved or corrected it: back to [quarantine] to retry)
     ↓
 [embed_vector]          ← ChromaDB: full-text embedding
     ↓
@@ -76,7 +77,7 @@ END
 | `validate_invoice` | `extracted_data` | `anomalies[]`, `risk_level` | Pure Python checks |
 | `compliance_audit` | `extracted_data`, `contract_id` | `compliance_anomalies[]`, updated `risk_level` | Neo4j contract lookup |
 | `quarantine` | current state | `status=quarantined`, `paused=true` | Halts for human review |
-| `insert_graph` | `extracted_data`, `user_id` | `neo4j_id`, `graph_updated` | MERGE-based idempotent |
+| `insert_graph` | `extracted_data`, `user_id` | `neo4j_id`, `graph_updated`, `graph_insert_failed` | MERGE-based idempotent; a failure after review returns to `quarantine` |
 | `embed_vector` | `extracted_data` | — | Non-fatal; skipped if fails |
 | `finalize` | final state | `final_report`, `status=completed` | Saves Postgres checkpoint |
 | `error_handler` | `error` | `status=failed` | Critical failures, including a failed graph insert |
@@ -121,6 +122,7 @@ class WorkflowState(TypedDict):
 
     # Storage
     graph_updated: bool
+    graph_insert_failed: bool   # last insert attempt raised; reset on each resume
     neo4j_id: str | None
 
     # Audit
@@ -161,7 +163,9 @@ Contract violations detected during `compliance_audit`:
 
 - State is checkpointed to Postgres at each node via `PostgresSaver` (`settings.database_url`)
 - Quarantined documents are surfaced via `GET /api/workflows/quarantined`
-- Human reviewers can correct and resume via `POST /api/workflows/{document_id}/resume`
+- Human reviewers can approve, reject, or correct and resume an invoice via `POST /api/workflows/{document_id}/resume`
+- Contracts and budgets in the same queue (`services/document_review.py`) can only be approved or rejected; corrections return 409
+- If storing fails after a reviewer approved or corrected a document, it stays quarantined so it can be approved again
 - The workflow reloads the last checkpoint and continues from the quarantine node
 
 ---

@@ -45,6 +45,9 @@ class InvoiceUploadResponse(BaseModel):
     retry_count: Optional[int] = None
     risk_level: Optional[str] = None
     requires_review: Optional[bool] = None
+    # Set when resuming a quarantined workflow, which may hold a contract or budget
+    document_type: Optional[str] = None
+    stored_id: Optional[str] = None
 
 
 class InvoiceDetailResponse(BaseModel):
@@ -88,6 +91,7 @@ class QuarantinedWorkflowResponse(BaseModel):
     """Quarantined workflow response."""
 
     document_id: str
+    document_type: str = "invoice"
     status: str
     risk_level: Optional[str] = None
     retry_count: int

@@ -14,6 +14,7 @@ from backend.api.schemas import (
 )
 from backend.auth.dependencies import get_current_user
 from backend.api.errors import public_error
+from backend.services.document_review import CorrectionsNotSupported
 from backend.services.workflow_manager import (
     NothingToApprove,
     get_shared_workflow_manager as get_workflow_manager,
@@ -36,6 +37,7 @@ def get_quarantined_workflows(current_user: dict = Depends(get_current_user)):
             responses.append(
                 QuarantinedWorkflowResponse(
                     document_id=wf["document_id"],
+                    document_type=state.get("document_type", "invoice"),
                     status=wf["status"],
                     risk_level=wf["risk_level"],
                     retry_count=wf["retry_count"],
@@ -77,12 +79,16 @@ def resume_workflow(
         final_state = get_workflow_manager().resume_workflow(
             document_id, human_feedback, user_id=user_id
         )
-        extracted_data = final_state.get("extracted_data") or {}
+        document_type = final_state.get("document_type", "invoice")
+        is_invoice = document_type == "invoice"
+        extracted_data = (final_state.get("extracted_data") or {}) if is_invoice else {}
         anomaly_dicts = final_state.get("anomalies", [])
         return InvoiceUploadResponse(
             success=final_state.get("status") == "completed",
             message=f"Workflow resumed: {final_state.get('status')}",
-            invoice_id=final_state.get("neo4j_id"),
+            document_type=document_type,
+            stored_id=final_state.get("neo4j_id"),
+            invoice_id=final_state.get("neo4j_id") if is_invoice else None,
             invoice_number=extracted_data.get("invoice_number"),
             amount=extracted_data.get("total_amount"),
             line_items_count=len(extracted_data.get("line_items", [])),
@@ -95,7 +101,7 @@ def resume_workflow(
             risk_level=final_state.get("risk_level"),
             requires_review=False,
         )
-    except NothingToApprove as e:
+    except (NothingToApprove, CorrectionsNotSupported) as e:
         raise HTTPException(status_code=409, detail=str(e))
     except ValueError:
         raise HTTPException(status_code=404, detail="Workflow not found or not paused")

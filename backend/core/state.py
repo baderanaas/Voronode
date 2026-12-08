@@ -30,6 +30,7 @@ class WorkflowState(TypedDict):
 
     # Graph updates
     graph_updated: bool
+    graph_insert_failed: bool  # last insert_graph attempt raised; reset on each resume
 
     # Risk assessment
     risk_level: str  # low, medium, high, critical

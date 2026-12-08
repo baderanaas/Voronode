@@ -8,6 +8,7 @@ from typing import Dict, Any, List, Optional
 from backend.core.logging import get_logger
 
 from backend.ingestion.pipeline.invoice_workflow import compile_workflow_with_checkpoints
+from backend.services import document_review
 from backend.storage.workflow_store import WorkflowStore
 from backend.core.config import settings
 
@@ -189,8 +190,18 @@ class WorkflowManager:
         if not state.get("paused"):
             raise ValueError(f"Workflow is not paused: {document_id}")
 
+        # Contracts and budgets have no LangGraph run to continue.
+        if state.get("document_type", "invoice") in document_review.REVIEWABLE_TYPES:
+            return {
+                **document_review.resume_document(
+                    self.store, document_id, state, human_feedback, owner_id=stored_user_id
+                ),
+                "document_id": document_id,
+            }
+
         # Apply human feedback
-        updates = {"human_feedback": human_feedback, "paused": False}
+        # graph_insert_failed is reset so a later quarantine reports its own reason.
+        updates = {"human_feedback": human_feedback, "paused": False, "graph_insert_failed": False}
 
         # Handle approval
         if human_feedback.get("approved") and not state.get("extracted_data"):
