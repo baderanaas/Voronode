@@ -190,7 +190,7 @@ When a user uploads a PDF via the chat interface:
    - Document type per file: `InvoiceUploadTool`, `ContractUploadTool`, or `BudgetUploadTool`
    - Outputs a plan with explicit steps and file paths
 3. The **Upload Agent** receives the plan and executes the steps in order — it is a pure executor with no classification logic
-4. Each upload tool runs the ingestion pipeline (`build_invoice_workflow()` or equivalent)
+4. `InvoiceUploadTool` runs the invoice through the shared `WorkflowManager` — the same LangGraph workflow as `/api/workflows` (extract → validate → compliance audit → store, or quarantine for human review). A quarantined invoice is not stored; it shows up under `GET /api/workflows/quarantined` until someone approves, corrects or rejects it. Contract and budget tools run their own extract-and-store pipelines
 5. Results flow to the **Validator** then **Responder**, which formats a confirmation message back to the user
 
 This means a single chat message can trigger both pipelines simultaneously if multiple file types are uploaded.

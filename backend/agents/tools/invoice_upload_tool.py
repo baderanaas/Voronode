@@ -1,5 +1,5 @@
 """
-InvoiceUploadTool - Extract, validate, and store a PDF invoice.
+InvoiceUploadTool - Run a PDF invoice through the ingestion workflow.
 
 Used by UploadAgent to process invoice files provided via temp path.
 """
@@ -13,8 +13,8 @@ logger = get_logger(__name__)
 
 class InvoiceUploadTool:
     """
-    Tool that runs the full invoice ingestion pipeline:
-    PDF → extract → validate → Neo4j → ChromaDB (non-fatal)
+    Tool that runs an uploaded invoice through the ingestion workflow:
+    extract → validate → compliance audit → store, or quarantine for review.
 
     Action format: "process|file_id=<id>"; UploadAgent resolves the id to file_path.
     """
@@ -39,7 +39,8 @@ class InvoiceUploadTool:
             file_path: Server path of a file this request saved, resolved by UploadAgent
 
         Returns:
-            Dict with status, invoice_id, invoice_number, amount, requires_review, summary
+            Dict with status (success | quarantined | failed), document_id,
+            invoice_id (when stored), invoice_number, amount, requires_review, summary
         """
         logger.debug("invoice_upload_tool_run", action=action[:100])
 
@@ -52,86 +53,89 @@ class InvoiceUploadTool:
     def _process_invoice(
         self, file_path: str, user_id: str
     ) -> Dict[str, Any]:
-        """Run the full invoice ingestion pipeline."""
-        path = Path(file_path)
+        """Run the invoice through the ingestion workflow and report its outcome.
+
+        The workflow extracts, validates and audits the invoice against its
+        contract. It stores the invoice only when the risk is acceptable;
+        otherwise it quarantines it for human review.
+        """
         try:
-            # --- Step 1: Extract ---
-            from backend.ingestion.extractor import InvoiceExtractor
-            extractor = InvoiceExtractor()
-            invoice = extractor.extract_invoice_from_pdf(path)
+            from backend.services.workflow_manager import get_shared_workflow_manager
 
-            # --- Step 2: Validate ---
-            from backend.ingestion.validator import InvoiceValidator
-            validator = InvoiceValidator()
-            anomalies = validator.validate_invoice(invoice)
-
-            high_severity_count = sum(1 for a in anomalies if a.severity == "high")
-            requires_review = high_severity_count > 0
-
-            # --- Step 3: Insert into Neo4j ---
-            from backend.services.graph_builder import GraphBuilder
-            graph_builder = GraphBuilder()
-            invoice_id = graph_builder.insert_invoice(invoice, user_id=user_id)
-
-            # --- Step 4: Embed in ChromaDB (non-fatal) ---
-            try:
-                from backend.vector.client import ChromaDBClient
-                chroma = ChromaDBClient()
-                invoice_text = (
-                    f"Invoice: {invoice.invoice_number}\n"
-                    f"Date: {invoice.date}\n"
-                    f"Contractor: {invoice.contractor_id}\n"
-                    f"Amount: ${invoice.amount}\n"
-                    "Line Items:\n"
-                )
-                for item in invoice.line_items:
-                    invoice_text += f"- {item.cost_code}: {item.description} (${item.total})\n"
-
-                chroma.add_document(
-                    collection_name="invoices",
-                    doc_id=invoice_id,
-                    text=invoice_text,
-                    metadata={
-                        "invoice_number": invoice.invoice_number,
-                        "date": str(invoice.date),
-                        "amount": float(invoice.amount),
-                        "contractor_id": invoice.contractor_id,
-                    },
-                    user_id=user_id,
-                )
-                logger.debug("invoice_upload_tool_embedded", invoice_id=invoice_id)
-            except Exception as embed_err:
-                logger.warning("invoice_upload_tool_embed_failed", error=str(embed_err))
-
-            summary = (
-                f"Invoice {invoice.invoice_number} for ${invoice.amount:,.2f} "
-                f"processed and stored (ID: {invoice_id})."
+            final_state = get_shared_workflow_manager().execute_sync(
+                Path(file_path), "invoice", user_id=user_id
             )
-            if requires_review:
-                summary += f" {high_severity_count} high-severity anomalies detected — requires review."
-            elif anomalies:
-                summary += f" {len(anomalies)} minor anomaly(ies) noted."
-
-            logger.debug(
-                "invoice_upload_tool_success",
-                invoice_id=invoice_id,
-                invoice_number=invoice.invoice_number,
-                requires_review=requires_review,
-            )
-
-            return {
-                "status": "success",
-                "invoice_id": invoice_id,
-                "invoice_number": invoice.invoice_number,
-                "amount": float(invoice.amount),
-                "requires_review": requires_review,
-                "anomaly_count": len(anomalies),
-                "summary": summary,
-            }
-
         except Exception as e:
             logger.error("invoice_upload_tool_failed", file_path=file_path, error=str(e))
             return {
                 "status": "failed",
                 "error": f"Could not process the uploaded invoice ({type(e).__name__})",
             }
+
+        return _summarize_workflow(final_state)
+
+
+def _summarize_workflow(state: Dict[str, Any]) -> Dict[str, Any]:
+    """Map a finished workflow state to the tool's result dict."""
+    document_id = state.get("document_id")
+    data = state.get("extracted_data") or {}
+    invoice_number = data.get("invoice_number")
+    amount = _as_float(data.get("amount"))
+    risk_level = state.get("risk_level")
+    # Compliance anomalies are merged into "anomalies" by the audit node.
+    anomaly_count = len(state.get("anomalies") or [])
+    status = state.get("status")
+
+    label = f"Invoice {invoice_number}" if invoice_number else "The invoice"
+    if amount is not None:
+        label += f" for ${amount:,.2f}"
+
+    if status == "completed":
+        invoice_id = state.get("neo4j_id")
+        summary = f"{label} processed and stored (ID: {invoice_id})."
+        if anomaly_count:
+            summary += f" {anomaly_count} anomaly(ies) noted (risk level: {risk_level})."
+        logger.debug("invoice_upload_tool_success", document_id=document_id, invoice_id=invoice_id)
+        return {
+            "status": "success",
+            "document_id": document_id,
+            "invoice_id": invoice_id,
+            "invoice_number": invoice_number,
+            "amount": amount,
+            "risk_level": risk_level,
+            "requires_review": False,
+            "anomaly_count": anomaly_count,
+            "summary": summary,
+        }
+
+    if status == "quarantined":
+        reason = state.get("pause_reason") or "Manual review required"
+        logger.warning("invoice_upload_tool_quarantined", document_id=document_id, reason=reason)
+        return {
+            "status": "quarantined",
+            "document_id": document_id,
+            "invoice_number": invoice_number,
+            "amount": amount,
+            "risk_level": risk_level,
+            "requires_review": True,
+            "anomaly_count": anomaly_count,
+            "quarantine_reason": reason,
+            "summary": (
+                f"{label} was quarantined for human review and has not been stored "
+                f"(workflow ID: {document_id}). Reason: {reason}."
+            ),
+        }
+
+    logger.error("invoice_upload_tool_workflow_failed", document_id=document_id, status=status)
+    return {
+        "status": "failed",
+        "document_id": document_id,
+        "error": "Could not process the uploaded invoice",
+    }
+
+
+def _as_float(value: Any) -> Optional[float]:
+    try:
+        return float(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None

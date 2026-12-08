@@ -85,7 +85,8 @@ def test_same_file_is_processed_only_once(agent):
 
 
 @pytest.mark.parametrize("module, cls, extractor", [
-    ("invoice_upload_tool", "InvoiceUploadTool", "backend.ingestion.extractor.InvoiceExtractor"),
+    ("invoice_upload_tool", "InvoiceUploadTool",
+     "backend.services.workflow_manager.get_shared_workflow_manager"),
     ("contract_upload_tool", "ContractUploadTool", "backend.ingestion.contract_extractor.ContractExtractor"),
     ("budget_upload_tool", "BudgetUploadTool", "backend.ingestion.budget_extractor.BudgetExtractor"),
 ])
@@ -104,3 +105,18 @@ def test_tools_never_delete_files(module, cls, extractor, tmp_path):
     assert result["status"] == "failed"
     assert f.exists()
     assert str(tmp_path) not in result["error"]
+
+
+def test_quarantined_step_counts_as_processed(agent):
+    a, tool = agent
+    tool.run.return_value = {"status": "quarantined", "document_id": "doc-1"}
+
+    result = a.execute(
+        _plan("process|file_id=file_1"),
+        "q",
+        user_id="user-a",
+        uploaded_files={"file_1": "/srv/tmp/x.pdf"},
+    )
+
+    assert result["status"] == "success"
+    assert result["results"][0]["status"] == "quarantined"

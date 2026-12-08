@@ -147,6 +147,8 @@ class UploadAgent:
 
                 if step_status == "success":
                     logger.debug("upload_agent_step_success", step=idx + 1, tool=tool_name)
+                elif step_status == "quarantined":
+                    logger.warning("upload_agent_step_quarantined", step=idx + 1, tool=tool_name)
                 else:
                     logger.warning(
                         "upload_agent_step_failed",
@@ -172,7 +174,8 @@ class UploadAgent:
 
         execution_time = time.time() - start_time
 
-        success_count = sum(1 for r in results if r["status"] == "success")
+        # A quarantined document was processed and is waiting for human review.
+        success_count = sum(1 for r in results if r["status"] in ("success", "quarantined"))
         if success_count == len(results) and len(results) > 0:
             overall_status = "success"
         elif success_count > 0:
