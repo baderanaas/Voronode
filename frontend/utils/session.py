@@ -21,15 +21,21 @@ def login(session_state, token: str, username: str) -> None:
 
 
 def logout(session_state) -> None:
-    """End the session: forget the token everywhere and drop cached user data."""
-    session_state["token"] = None
-    session_state.pop("username", None)
+    """End the session: forget the token everywhere and drop cached user data.
+
+    Every session key is removed, including per-page and per-workflow state
+    (notes typed in review forms, expanded rows), so the next user of the
+    browser starts from nothing. Only the API client object is kept, with
+    its token cleared.
+    """
     api = session_state.get("api")
     if api is not None:
         api.token = None
+    for key in list(session_state.keys()):
+        if key != "api":
+            del session_state[key]
+    session_state["token"] = None
     session_state["chat_messages"] = []
     session_state["current_conversation_id"] = None
     session_state["conversations"] = []
-    session_state.pop("pending_input", None)
-    session_state.pop("session_id", None)
     APIClient.clear_user_data()

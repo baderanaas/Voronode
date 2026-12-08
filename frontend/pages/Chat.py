@@ -200,8 +200,20 @@ if not st.session_state.chat_messages and st.session_state.pending_input is None
 # This block is entered on the rerun immediately after user submission.
 # It runs the SSE loop synchronously and renders the response in the correct
 # position (below the last user message, above the fixed chat input).
+if st.session_state.pending_input is None and st.session_state.get("stream_in_flight"):
+    st.session_state.stream_in_flight = False
+    interrupted_msg = {
+        "role": "assistant",
+        "content": "_The response was interrupted. Send the message again to retry._",
+    }
+    st.session_state.chat_messages.append(interrupted_msg)
+    with st.chat_message("assistant"):
+        render_assistant_message(interrupted_msg)
+
 if st.session_state.pending_input is not None:
     pi = st.session_state.pending_input
+    st.session_state.pending_input = None
+    st.session_state.stream_in_flight = True
 
     with st.chat_message("assistant"):
         n_files = len(pi["pending_files"])
@@ -271,7 +283,7 @@ if st.session_state.pending_input is not None:
                     st.session_state.chat_messages.append(
                         {"role": "assistant", "content": f"Error: {err}"}
                     )
-                    st.session_state.pending_input = None
+                    st.session_state.stream_in_flight = False
                     st.rerun()
 
             # Fallback: render if responder event was never received
@@ -296,7 +308,7 @@ if st.session_state.pending_input is not None:
                 {"role": "assistant", "content": f"Error: {e}"}
             )
 
-    st.session_state.pending_input = None
+    st.session_state.stream_in_flight = False
     # Refresh sidebar conversation list (title may have been auto-set by backend)
     try:
         st.session_state.conversations = api.list_conversations()

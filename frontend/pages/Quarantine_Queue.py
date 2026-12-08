@@ -16,6 +16,7 @@ sys.path.insert(0, str(frontend_path))
 from utils.api_client import APIClient
 from utils.formatters import format_currency, format_date, format_datetime
 from utils.logger import get_logger
+from utils.refresh import auto_refresh as schedule_refresh
 
 logger = get_logger(__name__)
 from components.invoice_card import render_invoice_card
@@ -39,13 +40,6 @@ with col1:
 with col2:
     auto_refresh = st.checkbox("Auto-refresh (10s)")
 
-# Auto-refresh logic
-if auto_refresh:
-    import time
-
-    time.sleep(10)
-    st.rerun()
-
 try:
     # Fetch quarantined workflows
     quarantined = api.list_quarantined_workflows()
@@ -53,9 +47,8 @@ try:
     if not quarantined:
         st.success("✅ No invoices in quarantine!")
         st.info("All invoices have been processed successfully or are awaiting processing.")
-        st.stop()
-
-    st.info(f"📋 **{len(quarantined)}** workflows require review")
+    else:
+        st.info(f"📋 **{len(quarantined)}** workflows require review")
 
     # Display each quarantined workflow
     for idx, workflow in enumerate(quarantined):
@@ -76,7 +69,7 @@ try:
             quarantine_reason = state.get("pause_reason") or state.get("quarantine_reason", "Unknown")
 
             # Debug: Show what keys are in the state
-            with st.expander("🔍 Debug: Raw State Keys", expanded=False):
+            if st.toggle("🔍 Debug: Raw State Keys", key=f"debug_{workflow_id}"):
                 st.write("State keys:", list(state.keys()))
                 st.write("Has extracted_data:", "extracted_data" in state)
                 st.write("Has invoice:", "invoice" in state)
@@ -106,7 +99,7 @@ try:
             render_anomaly_summary(anomalies)
 
             if anomalies:
-                with st.expander("📋 View All Anomalies"):
+                if st.toggle("📋 View All Anomalies", key=f"all_anomalies_{workflow_id}"):
                     render_anomaly_list(anomalies, title="Detected Anomalies")
 
             # Display invoice details
@@ -237,7 +230,7 @@ try:
                         corrections["vendor_name"] = new_vendor
 
                 # Advanced corrections (JSON editor)
-                with st.expander("🔧 Advanced: Edit Full Invoice JSON"):
+                if st.toggle("🔧 Advanced: Edit Full Invoice JSON", key=f"edit_json_{workflow_id}"):
                     import json
 
                     invoice_json = st.text_area(
@@ -293,3 +286,6 @@ try:
 except Exception as e:
     st.error(f"❌ Error loading quarantine queue: {e}")
     st.info("Make sure the FastAPI backend is running on http://localhost:8080")
+
+if auto_refresh:
+    schedule_refresh(10, key="quarantine_last_refresh")

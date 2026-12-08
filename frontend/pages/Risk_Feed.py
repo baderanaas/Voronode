@@ -22,6 +22,7 @@ from utils.formatters import (
 )
 from components.anomaly_badge import render_anomaly_badge, get_severity_level
 from utils.logger import get_logger
+from utils.refresh import auto_refresh as schedule_refresh
 
 logger = get_logger(__name__)
 
@@ -42,12 +43,6 @@ with col1:
 
 with col2:
     auto_refresh = st.checkbox("Auto-refresh (5s)")
-
-if auto_refresh:
-    import time
-
-    time.sleep(5)
-    st.rerun()
 
 st.markdown("---")
 
@@ -252,7 +247,7 @@ with st.sidebar:
                 )
 
             if st.button("Go to Quarantine Queue"):
-                st.switch_page("pages/2_Quarantine_Queue.py")
+                st.switch_page("pages/Quarantine_Queue.py")
         else:
             st.success("✅ No high-priority alerts")
 
@@ -263,10 +258,13 @@ with st.sidebar:
     st.markdown("### 📈 Quick Actions")
 
     if st.button("📤 Upload Invoice", use_container_width=True):
-        st.switch_page("pages/3_Upload_Invoice.py")
+        st.switch_page("pages/Chat.py")
 
     if st.button("🔍 Explore Graph", use_container_width=True):
-        st.switch_page("pages/4_Graph_Explorer.py")
+        st.switch_page("pages/Graph_Explorer.py")
 
     if st.button("📊 View Analytics", use_container_width=True):
-        st.switch_page("pages/5_Analytics.py")
+        st.switch_page("pages/Analytics.py")
+
+if auto_refresh:
+    schedule_refresh(5, key="risk_feed_last_refresh")
