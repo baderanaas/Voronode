@@ -6,6 +6,7 @@ Uses Tavily Search API for reliable, AI-optimized search results.
 """
 
 from backend.core.logging import get_logger
+from backend.core.outages import OUTAGE_ERRORS
 from typing import Dict, Any, Optional
 
 logger = get_logger(__name__)
@@ -127,6 +128,8 @@ class WebSearchTool:
 
             return response
 
+        except OUTAGE_ERRORS:
+            raise
         except Exception as e:
             logger.error("web_search_failed", error=str(e), query=search_query[:100])
             return {

@@ -6,6 +6,7 @@ Domain tool for traversing and discovering relationships between entities
 """
 
 from backend.core.logging import get_logger
+from backend.core.outages import OUTAGE_ERRORS
 from typing import Dict, Any, Optional
 
 from backend.graph.client import Neo4jClient
@@ -101,6 +102,8 @@ class GraphExplorerTool:
                 # Generic relationship exploration
                 return self._explore_generic(action, entity_id, entity_type, user_id)
 
+        except OUTAGE_ERRORS:
+            raise
         except Exception as e:
             logger.error("graph_explorer_failed", error=str(e), action=action)
             return {

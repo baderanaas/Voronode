@@ -6,6 +6,7 @@ invoices, contracts, and budgets based on natural language queries.
 """
 
 from backend.core.logging import get_logger
+from backend.core.outages import OUTAGE_ERRORS
 from typing import Dict, Any, Optional, List
 
 from backend.vector.client import ChromaDBClient
@@ -101,6 +102,8 @@ class VectorSearchTool:
                 "status": "success",
             }
 
+        except OUTAGE_ERRORS:
+            raise
         except Exception as e:
             logger.error("vector_search_failed", error=str(e), query=search_query[:100])
             return {

@@ -4,6 +4,7 @@ from chromadb.utils import embedding_functions
 from typing import Optional
 from backend.core.config import settings
 from backend.core.logging import get_logger
+from backend.core.outages import DependencyUnavailable
 
 logger = get_logger(__name__)
 
@@ -16,11 +17,19 @@ def _require_owner(user_id: Optional[str]) -> None:
 
 class ChromaDBClient:
     def __init__(self):
-        self.client = chromadb.HttpClient(
-            host=settings.chromadb_host,
-            port=settings.chromadb_port,
-            settings=ChromaSettings(anonymized_telemetry=False),
-        )
+        """Connect to the ChromaDB server.
+
+        chromadb reports an unreachable server as ValueError; it is raised as
+        DependencyUnavailable so circuit breakers count it as an outage.
+        """
+        try:
+            self.client = chromadb.HttpClient(
+                host=settings.chromadb_host,
+                port=settings.chromadb_port,
+                settings=ChromaSettings(anonymized_telemetry=False),
+            )
+        except ValueError as e:
+            raise DependencyUnavailable(str(e)) from e
         # Initialize OpenAI embedding function
         self.embedding_function = embedding_functions.OpenAIEmbeddingFunction(
             api_key=settings.openai_api_key,

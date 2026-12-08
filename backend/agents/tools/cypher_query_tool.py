@@ -9,6 +9,7 @@ or change the graph. Queries run in a read-only session.
 """
 
 from backend.core.logging import get_logger
+from backend.core.outages import OUTAGE_ERRORS
 from typing import Dict, Any, Optional
 from datetime import date, datetime
 from neo4j.time import Date, DateTime, Time
@@ -75,6 +76,8 @@ class CypherQueryTool:
 
         try:
             selection = self._select_template(action, query, context)
+        except OUTAGE_ERRORS:
+            raise
         except Exception as e:
             logger.error("cypher_template_selection_failed", error=str(e))
             return {
@@ -125,6 +128,8 @@ class CypherQueryTool:
                 "status": "success",
             }
 
+        except OUTAGE_ERRORS:
+            raise
         except Exception as e:
             logger.error(
                 "cypher_execution_failed", error=str(e), template=template.name

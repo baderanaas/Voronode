@@ -6,6 +6,7 @@ Validates retention, unit prices, cost codes, and billing caps.
 """
 
 from backend.core.logging import get_logger
+from backend.core.outages import OUTAGE_ERRORS
 from typing import Dict, Any, Optional
 from datetime import datetime
 
@@ -167,6 +168,8 @@ class ComplianceCheckTool:
                 "status": "success",
             }
 
+        except OUTAGE_ERRORS:
+            raise
         except Exception as e:
             logger.error("compliance_check_failed", error=str(e), invoice_id=invoice_id)
             return {

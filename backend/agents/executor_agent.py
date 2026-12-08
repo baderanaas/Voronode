@@ -7,7 +7,7 @@ Executes tools according to plans from PlannerAgent. Supports two execution mode
 
 Enhanced with:
 - Circuit breaker pattern for failing tools. Breakers are shared by all
-  users, so only INFRASTRUCTURE_ERRORS (a dependency is down) count as
+  users, so only OUTAGE_ERRORS (a dependency is down) count as
   failures; errors caused by one user's input never block a tool for others
 - Timeout handling for long-running tools
 - User-friendly error messages
@@ -21,20 +21,10 @@ import time
 from typing import Callable, Dict, Any, List, Optional
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
 
-import httpx
-from neo4j.exceptions import ServiceUnavailable, SessionExpired
-
 from backend.core.circuit_breaker import ToolCircuitBreakerManager, CircuitOpenError
+from backend.core.outages import OUTAGE_ERRORS
 
 logger = get_logger(__name__)
-
-INFRASTRUCTURE_ERRORS = (
-    ConnectionError,
-    TimeoutError,
-    ServiceUnavailable,
-    SessionExpired,
-    httpx.TransportError,
-)
 
 
 TOOL_MODULES: Dict[str, str] = {
@@ -119,7 +109,7 @@ class ExecutorAgent:
         self.circuit_breaker_manager = ToolCircuitBreakerManager(
             failure_threshold=circuit_breaker_threshold,
             timeout=circuit_breaker_timeout,
-            expected_exception=INFRASTRUCTURE_ERRORS,
+            expected_exception=OUTAGE_ERRORS,
         )
         self._tools_lock = threading.Lock()
         self._initialize_tools()
@@ -134,17 +124,32 @@ class ExecutorAgent:
             self._get_tool(name)
 
     def _get_tool(self, tool_name: str) -> Optional[Any]:
-        """The cached tool, built on first use; None if unknown or not buildable."""
+        """The cached tool, built on first use; None if unknown or not buildable.
+
+        Building goes through the tool's circuit breaker: a dependency outage
+        during construction counts as a failure, and while the circuit is
+        open the tool is not rebuilt on every request.
+        """
         tool = self.tools.get(tool_name)
         if tool is not None or tool_name not in TOOL_FACTORIES:
             return tool
+        breaker = self.circuit_breaker_manager.get_breaker(tool_name)
         try:
-            built = TOOL_FACTORIES[tool_name]()
+            built = breaker.call(TOOL_FACTORIES[tool_name])
+        except CircuitOpenError:
+            logger.debug("tool_init_skipped_circuit_open", tool=tool_name)
+            return None
         except Exception as e:
             logger.warning("tool_init_failed", tool=tool_name, error=str(e))
             return None
         with self._tools_lock:
             return self.tools.setdefault(tool_name, built)
+
+    def _missing_tool_error(self, tool_name: str) -> str:
+        """Error for a tool that is unknown, or known but could not be built."""
+        if tool_name in TOOL_FACTORIES:
+            return f"Tool {tool_name} is temporarily unavailable"
+        return f"Tool {tool_name} not found"
 
     def _execute_tool_with_protection(
         self,
@@ -332,7 +337,7 @@ class ExecutorAgent:
                 results.append({
                     "step": idx + 1,
                     "tool": tool_name,
-                    "error": f"Tool {tool_name} not found",
+                    "error": self._missing_tool_error(tool_name),
                     "status": "failed",
                 })
                 continue
@@ -435,7 +440,7 @@ class ExecutorAgent:
             return {
                 "tool": tool_name,
                 "action": action,
-                "error": f"Tool {tool_name} not found",
+                "error": self._missing_tool_error(tool_name),
                 "status": "failed",
             }
 
