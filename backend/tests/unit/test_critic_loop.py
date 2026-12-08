@@ -161,6 +161,7 @@ def test_failed_retry_clears_the_previous_attempts_anomalies():
 
     assert final["status"] == "quarantined"
     assert final["anomalies"] == []
+    assert final["risk_level"] == "unknown"
 
 
 def test_validation_crash_clears_the_previous_attempts_anomalies():
@@ -174,3 +175,4 @@ def test_validation_crash_clears_the_previous_attempts_anomalies():
 
     assert isinstance(update["anomalies"], Overwrite)
     assert update["anomalies"].value == []
+    assert update["risk_level"] == "unknown"

@@ -88,7 +88,7 @@ def structure_invoice_node(state: WorkflowState) -> Dict[str, Any]:
     Returns:
         Updated state with extracted_data or retry feedback. A failed
         attempt clears extracted_data so the previous attempt's data is
-        not validated again, and clears its anomalies with it.
+        not validated again, and clears its anomalies and risk_level with it.
     """
     logger.debug(
         "node_structure_invoice_started",
@@ -139,6 +139,7 @@ def structure_invoice_node(state: WorkflowState) -> Dict[str, Any]:
         return {
             "extracted_data": None,
             "anomalies": Overwrite([]),
+            "risk_level": "unknown",
             "error_history": [error],
         }
 
@@ -152,7 +153,8 @@ def validate_invoice_node(state: WorkflowState) -> Dict[str, Any]:
 
     Returns:
         Updated state with anomalies and risk_level. The anomalies replace
-        earlier ones, so a retry does not keep the last attempt's findings.
+        earlier ones, so a retry does not keep the last attempt's findings;
+        a crash clears both, leaving risk_level "unknown".
     """
     logger.debug(
         "node_validate_invoice_started",
@@ -205,6 +207,7 @@ def validate_invoice_node(state: WorkflowState) -> Dict[str, Any]:
 
         return {
             "anomalies": Overwrite([]),
+            "risk_level": "unknown",
             "error_history": [error],
             "status": "failed",
         }
