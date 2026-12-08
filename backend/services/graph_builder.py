@@ -160,7 +160,7 @@ class GraphBuilder:
         MERGE (c)-[:ISSUED]->(i)
 
         WITH i
-        OPTIONAL MATCH (con:Contract {id: $contract_id, user_id: $user_id})
+        OPTIONAL MATCH (con:Contract {contract_id: $contract_id, user_id: $user_id})
         FOREACH (x IN CASE WHEN con IS NOT NULL THEN [1] ELSE [] END |
             MERGE (i)-[:BILLED_AGAINST]->(con)
         )

@@ -78,7 +78,7 @@ def test_invoice_merge_is_keyed_by_owner(builder):
     assert merges
     cypher, params = merges[0]
     assert "MERGE (i:Invoice {invoice_number: $invoice_number, user_id: $user_id})" in cypher
-    assert "Contract {id: $contract_id, user_id: $user_id}" in cypher
+    assert "Contract {contract_id: $contract_id, user_id: $user_id}" in cypher
     assert params["user_id"] == "user-b"
 
 

@@ -11,7 +11,7 @@ from backend.core.logging import get_logger
 from backend.core.state import WorkflowState
 from backend.core.models import Invoice, LineItem
 from backend.core.config import settings
-from backend.ingestion.extractor import InvoiceExtractor
+from backend.ingestion.extractor import InvoiceExtractor, extraction_confidence
 from backend.ingestion.validator import InvoiceValidator
 from backend.ingestion.compliance_auditor import ContractComplianceAuditor
 from backend.services.graph_builder import GraphBuilder
@@ -107,7 +107,7 @@ def structure_invoice_node(state: WorkflowState) -> Dict[str, Any]:
         invoice_data = extractor.structure_invoice(raw_text)
 
         # Calculate confidence based on completeness
-        confidence = _calculate_extraction_confidence(invoice_data)
+        confidence = extraction_confidence(invoice_data)
 
         logger.debug(
             "node_structure_invoice_success",
@@ -645,25 +645,6 @@ def error_handler_node(state: WorkflowState) -> Dict[str, Any]:
 
 # Helper functions
 
-def _calculate_extraction_confidence(invoice_data: Dict[str, Any]) -> float:
-    """Calculate confidence score based on data completeness."""
-    required_fields = ["invoice_number", "date", "contractor_name", "total_amount", "line_items"]
-
-    present_count = sum(1 for field in required_fields if invoice_data.get(field))
-    confidence = present_count / len(required_fields)
-
-    # Boost confidence if line items have cost codes
-    if invoice_data.get("line_items"):
-        items_with_codes = sum(
-            1 for item in invoice_data["line_items"]
-            if item.get("cost_code") and item["cost_code"] != "99-999"
-        )
-        code_ratio = items_with_codes / len(invoice_data["line_items"])
-        confidence = (confidence + code_ratio) / 2
-
-    return round(confidence, 2)
-
-
 def _calculate_risk_level(anomalies) -> str:
     """Calculate risk level based on anomaly severities."""
     if not anomalies:
@@ -703,7 +684,7 @@ def _dict_to_invoice(invoice_data: Dict[str, Any]) -> Invoice:
         amount=invoice_data["total_amount"],
         line_items=line_items,
         extracted_at=datetime.now(),
-        extraction_confidence=invoice_data.get("extraction_confidence", 0.9),
+        extraction_confidence=extraction_confidence(invoice_data),
     )
 
     return invoice

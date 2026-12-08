@@ -1,7 +1,7 @@
 """Invoice extraction agent - converts PDF to structured Invoice model."""
 
 from pathlib import Path
-from typing import Optional
+from typing import Any, Dict, Optional
 from datetime import datetime
 from backend.core.logging import get_logger
 import pdfplumber
@@ -11,6 +11,25 @@ from backend.core.models import Invoice, LineItem
 from backend.services.llm_client import GroqClient
 
 logger = get_logger(__name__)
+
+
+def extraction_confidence(invoice_data: Dict[str, Any]) -> float:
+    """Calculate confidence score based on data completeness."""
+    required_fields = ["invoice_number", "date", "contractor_name", "total_amount", "line_items"]
+
+    present_count = sum(1 for field in required_fields if invoice_data.get(field))
+    confidence = present_count / len(required_fields)
+
+    # Boost confidence if line items have cost codes
+    if invoice_data.get("line_items"):
+        items_with_codes = sum(
+            1 for item in invoice_data["line_items"]
+            if item.get("cost_code") and item["cost_code"] != "99-999"
+        )
+        code_ratio = items_with_codes / len(invoice_data["line_items"])
+        confidence = (confidence + code_ratio) / 2
+
+    return round(confidence, 2)
 
 
 class InvoiceExtractor:
@@ -182,7 +201,7 @@ Extract the invoice data now:
                 amount=invoice_data["total_amount"],
                 line_items=line_items,
                 extracted_at=datetime.now(),
-                extraction_confidence=0.9,  # TODO: Calculate based on validation
+                extraction_confidence=extraction_confidence(invoice_data),
             )
 
             logger.debug(

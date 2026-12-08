@@ -24,6 +24,24 @@ from backend.core.models import BudgetLine
 logger = get_logger(__name__)
 
 
+def _money(value: Any) -> Optional[Decimal]:
+    """A spreadsheet cell as a finite Decimal, or None when blank or not a number."""
+    if value is None:
+        return None
+    try:
+        amount = Decimal(str(value).replace(",", "").replace("$", "").strip())
+    except (ValueError, decimal.InvalidOperation):
+        return None
+    return amount if amount.is_finite() else None
+
+
+def _text(value: Any) -> str:
+    """A spreadsheet cell as text; blank cells (NaN) become an empty string."""
+    if value is None or pd.isna(value):
+        return ""
+    return str(value)
+
+
 class BudgetExtractor:
     """Extract and structure budget data from Excel/CSV files."""
 
@@ -212,27 +230,17 @@ class BudgetExtractor:
                 continue
 
             # Skip non-numeric allocated values (likely headers)
-            try:
-                allocated = Decimal(str(allocated_val).replace(",", "").replace("$", ""))
-                if allocated <= 0:
-                    continue
-            except (ValueError, decimal.InvalidOperation):
+            allocated = _money(allocated_val)
+            if allocated is None or allocated <= 0:
                 continue
 
-            description = str(row.get(description_col, "")) if description_col else ""
-            spent = Decimal(0)
-            if spent_col:
-                try:
-                    spent = Decimal(str(row.get(spent_col, 0)).replace(",", "").replace("$", ""))
-                except:
-                    spent = Decimal(0)
+            description = _text(row.get(description_col)) if description_col else ""
+            spent = (_money(row.get(spent_col)) if spent_col else None) or Decimal(0)
 
             remaining = allocated - spent
             if remaining_col:
-                try:
-                    remaining_val = Decimal(
-                        str(row.get(remaining_col, 0)).replace(",", "").replace("$", "")
-                    )
+                remaining_val = _money(row.get(remaining_col))
+                if remaining_val is not None:
                     # Validate calculated vs provided remaining
                     if abs(remaining - remaining_val) > Decimal("0.01"):
                         logger.warning(
@@ -241,8 +249,6 @@ class BudgetExtractor:
                             calculated=float(remaining),
                             provided=float(remaining_val),
                         )
-                except:
-                    pass
 
             budget_lines.append({
                 "cost_code": cost_code,
