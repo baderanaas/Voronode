@@ -11,7 +11,7 @@ from typing import Dict, Any, Optional
 from datetime import datetime
 
 from backend.ingestion.compliance_auditor import ContractComplianceAuditor
-from backend.graph.client import Neo4jClient
+from backend.graph.client import get_shared_neo4j_client
 from backend.services.graph_builder import GraphBuilder
 from backend.core.models import Invoice, LineItem
 
@@ -32,7 +32,7 @@ class ComplianceCheckTool:
 
     def __init__(self):
         """Initialize with Neo4j client, GraphBuilder, and ContractComplianceAuditor."""
-        self.neo4j_client = Neo4jClient()
+        self.neo4j_client = get_shared_neo4j_client()
         self.graph_builder = GraphBuilder()
         self.auditor = ContractComplianceAuditor(self.neo4j_client)
 

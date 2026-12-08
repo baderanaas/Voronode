@@ -17,7 +17,7 @@ from backend.ingestion.compliance_auditor import ContractComplianceAuditor
 from backend.services.graph_builder import GraphBuilder
 from backend.services.llm_client import GroqClient
 from backend.vector.client import ChromaDBClient
-from backend.graph.client import Neo4jClient
+from backend.graph.client import get_shared_neo4j_client
 
 logger = get_logger(__name__)
 
@@ -328,7 +328,7 @@ def compliance_audit_node(state: WorkflowState) -> Dict[str, Any]:
         invoice = _dict_to_invoice(state["extracted_data"])
 
         # Initialize compliance auditor
-        neo4j_client = Neo4jClient()
+        neo4j_client = get_shared_neo4j_client()
         auditor = ContractComplianceAuditor(neo4j_client)
 
         # Run audit

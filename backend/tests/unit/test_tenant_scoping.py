@@ -14,7 +14,7 @@ from backend.services.graph_builder import GraphBuilder
 @pytest.fixture
 def builder():
     """GraphBuilder whose Neo4j client records every query."""
-    with patch("backend.services.graph_builder.Neo4jClient") as client_cls:
+    with patch("backend.services.graph_builder.get_shared_neo4j_client") as client_cls:
         client = client_cls.return_value
         client.run_query.return_value = []
         yield GraphBuilder(), client

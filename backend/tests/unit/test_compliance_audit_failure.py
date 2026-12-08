@@ -18,12 +18,12 @@ def audit_enabled():
 
 
 def _failing_audit():
-    return patch.object(nodes, "Neo4jClient", side_effect=RuntimeError("neo4j down"))
+    return patch.object(nodes, "get_shared_neo4j_client", side_effect=RuntimeError("neo4j down"))
 
 
 def _failing_audit_call():
     auditor = patch.object(nodes, "ContractComplianceAuditor")
-    return auditor, patch.object(nodes, "Neo4jClient"), patch.object(nodes, "_dict_to_invoice")
+    return auditor, patch.object(nodes, "get_shared_neo4j_client"), patch.object(nodes, "_dict_to_invoice")
 
 
 @pytest.mark.parametrize("where", ["client", "audit_invoice"])
@@ -63,7 +63,7 @@ def test_clean_audit_still_routes_clean():
 
 def test_successful_audit_does_not_duplicate_existing_anomalies():
     existing = [{"type": "price_spike", "severity": "low"}]
-    with patch.object(nodes, "Neo4jClient"), patch.object(
+    with patch.object(nodes, "get_shared_neo4j_client"), patch.object(
         nodes, "ContractComplianceAuditor"
     ) as auditor_cls, patch.object(nodes, "_dict_to_invoice"):
         auditor_cls.return_value.audit_invoice.return_value = []

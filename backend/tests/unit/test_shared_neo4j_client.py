@@ -54,3 +54,24 @@ def test_routers_reuse_one_driver_until_shutdown(driver, api):
     instance.close.assert_called_once()
     assert graph_client.get_shared_neo4j_client() is instance
     assert factory.call_count == 2
+
+
+def test_tools_and_graph_builder_share_the_driver(driver):
+    from backend.agents.tools import cypher_query_tool
+    from backend.agents.tools.compliance_check_tool import ComplianceCheckTool
+    from backend.agents.tools.graph_explorer_tool import GraphExplorerTool
+    from backend.services.graph_builder import GraphBuilder
+
+    factory, instance = driver
+    with patch.object(cypher_query_tool, "GroqClient"):
+        users = [
+            cypher_query_tool.CypherQueryTool(),
+            GraphExplorerTool(),
+            ComplianceCheckTool(),
+            GraphBuilder(),
+            GraphBuilder(),
+        ]
+
+    assert all(u.neo4j_client is instance for u in users)
+    assert factory.call_count == 1
+    instance.close.assert_not_called()

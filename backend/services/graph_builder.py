@@ -6,7 +6,7 @@ from typing import Optional, Dict, Any, List
 from backend.core.logging import get_logger
 
 from backend.core.models import Invoice, LineItem, Contract
-from backend.graph.client import Neo4jClient
+from backend.graph.client import get_shared_neo4j_client
 
 logger = get_logger(__name__)
 
@@ -15,7 +15,7 @@ class GraphBuilder:
     """Insert invoices and related entities into Neo4j graph."""
 
     def __init__(self):
-        self.neo4j_client = Neo4jClient()
+        self.neo4j_client = get_shared_neo4j_client()
 
     def insert_invoice(self, invoice: Invoice, *, user_id: str) -> str:
         """

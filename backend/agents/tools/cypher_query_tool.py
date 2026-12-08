@@ -14,7 +14,7 @@ from typing import Dict, Any, Optional
 from datetime import date, datetime
 from neo4j.time import Date, DateTime, Time
 
-from backend.graph.client import Neo4jClient
+from backend.graph.client import get_shared_neo4j_client
 from backend.services.llm_client import GroqClient
 from backend.agents.prompts.prompt_manager import render_prompt
 from backend.agents.tools.cypher_templates import (
@@ -39,7 +39,7 @@ class CypherQueryTool:
 
     def __init__(self):
         """Initialize with Neo4j client and the Groq LLM that picks templates."""
-        self.neo4j_client = Neo4jClient()
+        self.neo4j_client = get_shared_neo4j_client()
         self.llm = GroqClient()
 
     def run(

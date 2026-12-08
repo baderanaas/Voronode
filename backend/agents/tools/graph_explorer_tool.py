@@ -9,7 +9,7 @@ from backend.core.logging import get_logger
 from backend.core.outages import OUTAGE_ERRORS
 from typing import Dict, Any, Optional
 
-from backend.graph.client import Neo4jClient
+from backend.graph.client import get_shared_neo4j_client
 
 logger = get_logger(__name__)
 
@@ -43,7 +43,7 @@ class GraphExplorerTool:
 
     def __init__(self):
         """Initialize with Neo4j client."""
-        self.neo4j_client = Neo4jClient()
+        self.neo4j_client = get_shared_neo4j_client()
 
     def run(
         self,
