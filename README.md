@@ -277,7 +277,7 @@ ExecutorAgent registers 8 tools:
 
 UploadAgent uses 3 more: `InvoiceUploadTool`, `ContractUploadTool`, `BudgetUploadTool`.
 
-Executor tools: `.run(query, action, user_id[, context])` · 30s timeout · circuit breaker per tool, shared by all users: 3 consecutive dependency outages → 60s cooldown. Outages are the errors in `backend/core/outages.py`: Neo4j unavailable, ChromaDB or Tavily unreachable, LLM APIs unreachable. Only failures to connect at all count (`is_outage`): read timeouts, provider 5xx responses and connections dropped mid-response do not, because one user's large or crafted request can cause them. Tools let these through and report every other error as a failed result, so a user's bad input never opens the circuit. A dependency that is down while a tool is being built counts too. The executor's own 30s timeout does not count.
+Executor tools: `.run(query, action, user_id[, context])` · 30s timeout · circuit breaker per tool, shared by all users: 3 consecutive dependency outages → 60s cooldown. Outages are the errors in `backend/core/outages.py`: Neo4j unavailable, ChromaDB or Tavily unreachable, LLM APIs unreachable. Only failures to connect at all count (`is_outage`): read timeouts, provider 5xx responses and connections dropped mid-response do not, because one user's large or crafted request can cause them. Tools let these through and report every other error as a failed result, so a user's bad input never opens the circuit. A dependency that is down while a tool is being built counts too, and so does a call that hits the executor's own 30s timeout, since a hung dependency looks the same from outside.
 
 ---
 
@@ -383,7 +383,7 @@ uv run pytest backend/tests/integration/ -v
 uv run pytest backend/tests/workflows/  -v
 ```
 
-**Tests**: 526 collected — 451 unit, 49 integration, 26 workflow. The integration suite needs live Neo4j, ChromaDB and LLM API keys.
+**Tests**: 654 collected — 573 unit, 55 integration, 26 workflow. The integration suite needs live Neo4j, ChromaDB and LLM API keys.
 
 ---
 
