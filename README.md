@@ -277,7 +277,7 @@ ExecutorAgent registers 8 tools:
 
 UploadAgent uses 3 more: `InvoiceUploadTool`, `ContractUploadTool`, `BudgetUploadTool`.
 
-Executor tools: `.run(query, action, user_id[, context])` · 30s timeout · circuit breaker per tool, shared by all users: 3 consecutive outage errors (connection, timeout, Neo4j unavailable) → 60s cooldown; errors caused by a user's input never count. Most tools still catch their own errors and return a failed result, so the breaker rarely trips today.
+Executor tools: `.run(query, action, user_id[, context])` · 30s timeout · circuit breaker per tool, shared by all users: 3 consecutive outage errors raised by a tool (`ConnectionError`, `TimeoutError`, Neo4j `ServiceUnavailable` / `SessionExpired`, `httpx.TransportError`) → 60s cooldown; other errors, and the executor's own 30s timeout, do not count. A tool that catches an outage error and returns a failed result does not reach the breaker either.
 
 ---
 
