@@ -193,6 +193,7 @@ class WorkflowManager:
             # Override anomalies and risk level if approved
             state["risk_level"] = "low"
             state["anomalies"] = []
+            state["compliance_audit_failed"] = False
 
             logger.debug(
                 "workflow_approved_by_human",

@@ -360,7 +360,8 @@ def compliance_audit_node(state: WorkflowState) -> Dict[str, Any]:
 
         return {
             "compliance_anomalies": anomaly_dicts,
-            "anomalies": all_anomalies,
+            "compliance_audit_failed": False,
+            "anomalies": anomaly_dicts,
             "risk_level": risk_level,
             "status": "processing",
         }
@@ -381,6 +382,8 @@ def compliance_audit_node(state: WorkflowState) -> Dict[str, Any]:
         return {
             "error_history": [error],
             "compliance_anomalies": [],
+            "compliance_audit_failed": True,
+            "risk_level": "critical",
         }
 
 
@@ -406,7 +409,9 @@ def quarantine_node(state: WorkflowState) -> Dict[str, Any]:
     risk_level = state.get("risk_level", "unknown")
     compliance_anomalies = state.get("compliance_anomalies", [])
 
-    if retry_count >= max_retries:
+    if state.get("compliance_audit_failed"):
+        pause_reason = "Compliance audit failed; invoice not checked against its contract"
+    elif retry_count >= max_retries:
         pause_reason = f"Max retries ({max_retries}) exceeded"
     elif risk_level in ["high", "critical"]:
         if compliance_anomalies:

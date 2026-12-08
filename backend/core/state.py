@@ -20,6 +20,8 @@ class WorkflowState(TypedDict):
     # Validation & analysis
     validation_results: Annotated[List[Dict], lambda x, y: x + y]  # Append-only
     anomalies: Annotated[List[Dict], lambda x, y: x + y]  # Append-only
+    compliance_anomalies: Optional[List[Dict]]
+    compliance_audit_failed: bool
 
     # Agent feedback
     critic_feedback: Optional[str]

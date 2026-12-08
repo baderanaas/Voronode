@@ -148,6 +148,7 @@ def route_by_compliance_severity(
     Route after compliance_audit_node based on compliance violations.
 
     Logic:
+    - Audit could not run → "quarantine" (never treated as clean)
     - No compliance anomalies → "clean" (proceed to graph insertion)
     - Has critical compliance violations → "quarantine" (human review)
     - Has high severity violations above threshold → "quarantine"
@@ -162,6 +163,14 @@ def route_by_compliance_severity(
     if not settings.enable_compliance_audit:
         # If compliance auditing is disabled, always proceed
         return "clean"
+
+    if state.get("compliance_audit_failed"):
+        logger.warning(
+            "routing_compliance_quarantine_audit_failed",
+            document_id=state["document_id"],
+            route="quarantine",
+        )
+        return "quarantine"
 
     compliance_anomalies = state.get("compliance_anomalies", [])
 
