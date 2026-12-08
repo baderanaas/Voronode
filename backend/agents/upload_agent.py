@@ -175,10 +175,10 @@ class UploadAgent:
         execution_time = time.time() - start_time
 
         # A quarantined document was processed and is waiting for human review.
-        success_count = sum(1 for r in results if r["status"] in ("success", "quarantined"))
-        if success_count == len(results) and len(results) > 0:
+        processed_count = sum(1 for r in results if r["status"] in ("success", "quarantined"))
+        if processed_count == len(results) and len(results) > 0:
             overall_status = "success"
-        elif success_count > 0:
+        elif processed_count > 0:
             overall_status = "partial"
         else:
             overall_status = "failure"
@@ -186,7 +186,7 @@ class UploadAgent:
         logger.debug(
             "upload_agent_execute_complete",
             status=overall_status,
-            steps_completed=success_count,
+            steps_completed=processed_count,
             steps_total=len(results),
             execution_time=execution_time,
         )
@@ -197,7 +197,7 @@ class UploadAgent:
             "metadata": {
                 "execution_mode": "upload",
                 "execution_time": execution_time,
-                "steps_completed": success_count,
+                "steps_completed": processed_count,
                 "steps_total": len(results),
                 "tools_used": [step.get("tool") for step in steps],
             },

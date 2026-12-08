@@ -47,10 +47,12 @@ def test_runs_the_workflow_for_the_owner(tmp_path):
     assert result["requires_review"] is False
 
 
-def test_does_not_insert_into_the_graph_itself(tmp_path):
-    with patch("backend.services.graph_builder.GraphBuilder") as builder:
-        _run(_state(neo4j_id="neo-1"), tmp_path)
-    builder.assert_not_called()
+def test_completed_without_a_stored_id_is_a_failure(tmp_path):
+    # insert_graph swallows Neo4j errors and the workflow still finalizes.
+    result, _, _ = _run(_state(status="completed", neo4j_id=None, graph_updated=False), tmp_path)
+
+    assert result["status"] == "failed"
+    assert "invoice_id" not in result
 
 
 def test_quarantined_invoice_is_reported_as_not_stored(tmp_path):

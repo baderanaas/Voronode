@@ -90,8 +90,9 @@ def _summarize_workflow(state: Dict[str, Any]) -> Dict[str, Any]:
     if amount is not None:
         label += f" for ${amount:,.2f}"
 
-    if status == "completed":
-        invoice_id = state.get("neo4j_id")
+    invoice_id = state.get("neo4j_id")
+    # The workflow finalizes even when the graph insert fails; only a stored id counts.
+    if status == "completed" and invoice_id:
         summary = f"{label} processed and stored (ID: {invoice_id})."
         if anomaly_count:
             summary += f" {anomaly_count} anomaly(ies) noted (risk level: {risk_level})."
