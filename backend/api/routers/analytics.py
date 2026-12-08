@@ -11,7 +11,7 @@ from neo4j.time import Date as Neo4jDate
 
 from backend.auth.dependencies import get_current_user
 from backend.core.cache import TTLCache
-from backend.graph.client import Neo4jClient
+from backend.graph.client import get_shared_neo4j_client
 
 logger = get_logger(__name__)
 
@@ -67,7 +67,7 @@ def get_analytics_dashboard(
     logger.debug("analytics_dashboard_requested", user_id=user_id)
 
     try:
-        neo4j = Neo4jClient()
+        neo4j = get_shared_neo4j_client()
 
         # ── Contractor Spend ──────────────────────────────────────────────────
         # WHERE must appear before the first WITH that aggregates.

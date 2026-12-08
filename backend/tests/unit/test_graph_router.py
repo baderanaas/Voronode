@@ -25,7 +25,7 @@ def client():
 def neo4j():
     instance = Mock()
     instance.run_read_query.return_value = [{"i": {"id": "inv-1"}}]
-    with patch.object(graph, "Neo4jClient", return_value=instance):
+    with patch.object(graph, "get_shared_neo4j_client", return_value=instance):
         yield instance
 
 
@@ -48,7 +48,7 @@ def test_named_query_runs_read_only_with_caller_user_id(client, neo4j):
         parameters={"user_id": "user-a"},
     )
     neo4j.run_query.assert_not_called()
-    neo4j.close.assert_called_once()
+    neo4j.close.assert_not_called()
 
 
 def test_unknown_query_name_returns_404(client, neo4j):
@@ -98,10 +98,10 @@ def test_query_failure_hides_internal_error(client, neo4j):
 
     assert response.status_code == 500
     assert "secret-host" not in response.text
-    neo4j.close.assert_called_once()
+    neo4j.close.assert_not_called()
 
 
-def test_stats_are_scoped_read_only_and_close_client(client, neo4j):
+def test_stats_are_scoped_read_only_and_keep_shared_client(client, neo4j):
     graph._stats_cache.invalidate("user-a")
     neo4j.run_read_query.side_effect = [
         [{"label": "Invoice", "count": 3}],
@@ -123,7 +123,7 @@ def test_stats_are_scoped_read_only_and_close_client(client, neo4j):
         assert "$user_id" in call.args[0]
         assert call.kwargs["parameters"] == {"user_id": "user-a"}
     neo4j.run_query.assert_not_called()
-    neo4j.close.assert_called_once()
+    neo4j.close.assert_not_called()
 
 
 def test_stats_failure_hides_internal_error(client, neo4j):
@@ -134,4 +134,4 @@ def test_stats_failure_hides_internal_error(client, neo4j):
 
     assert response.status_code == 500
     assert "secret-host" not in response.text
-    neo4j.close.assert_called_once()
+    neo4j.close.assert_not_called()

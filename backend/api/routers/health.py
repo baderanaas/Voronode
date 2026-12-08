@@ -8,7 +8,7 @@ from backend.core.logging import get_logger
 from fastapi import APIRouter
 
 from backend.api.schemas import HealthResponse
-from backend.graph.client import Neo4jClient
+from backend.graph.client import get_shared_neo4j_client
 from backend.vector.client import ChromaDBClient
 
 router = APIRouter(tags=["health"])
@@ -20,35 +20,15 @@ _chroma_failed_at: float | None = None
 
 CHROMA_RETRY_SECONDS = 30
 
-_neo4j_client: "Neo4jClient | None" = None
-_neo4j_lock = threading.Lock()
 
 
 def _neo4j_reachable() -> bool:
-    """Whether Neo4j answers, through one driver kept for every health check.
-
-    A driver per call took about 2 s to open its first connection and was
-    never closed, so each check leaked a driver and its sockets.
-    """
-    global _neo4j_client
+    """Whether Neo4j answers, through the shared driver."""
     try:
-        with _neo4j_lock:
-            if _neo4j_client is None:
-                _neo4j_client = Neo4jClient()
-            client = _neo4j_client
-        return client.verify_connectivity()
+        return get_shared_neo4j_client().verify_connectivity()
     except Exception as exc:
         logger.warning("health_neo4j_unreachable", error=str(exc))
         return False
-
-
-def close_health_clients() -> None:
-    """Close the cached Neo4j driver; called on application shutdown."""
-    global _neo4j_client
-    with _neo4j_lock:
-        if _neo4j_client is not None:
-            _neo4j_client.close()
-            _neo4j_client = None
 
 
 def _chroma_reachable() -> bool:

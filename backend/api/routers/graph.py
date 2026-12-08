@@ -6,7 +6,7 @@ from pydantic import BaseModel
 
 from backend.auth.dependencies import get_current_user
 from backend.core.cache import TTLCache
-from backend.graph.client import Neo4jClient
+from backend.graph.client import get_shared_neo4j_client
 
 router = APIRouter(prefix="/graph", tags=["graph"])
 
@@ -73,9 +73,8 @@ def get_graph_stats(current_user: dict = Depends(get_current_user)):
         return cached
 
     logger.debug("graph_stats_requested", user_id=user_id)
-    neo4j_client = None
     try:
-        neo4j_client = Neo4jClient()
+        neo4j_client = get_shared_neo4j_client()
         params = {"user_id": user_id}
 
         node_results = neo4j_client.run_read_query(
@@ -141,9 +140,6 @@ def get_graph_stats(current_user: dict = Depends(get_current_user)):
     except Exception as e:
         logger.error("graph_stats_failed", error=str(e))
         raise HTTPException(status_code=500, detail="Failed to get graph stats")
-    finally:
-        if neo4j_client is not None:
-            neo4j_client.close()
 
 
 @router.get("/queries")
@@ -168,9 +164,8 @@ def query_graph(
     user_id = current_user["id"]
     logger.debug("graph_query_requested", name=body.name, user_id=user_id)
 
-    neo4j_client = None
     try:
-        neo4j_client = Neo4jClient()
+        neo4j_client = get_shared_neo4j_client()
         results = neo4j_client.run_read_query(
             cypher_query, parameters={"user_id": user_id}
         )
@@ -179,6 +174,3 @@ def query_graph(
     except Exception as e:
         logger.error("graph_query_failed", name=body.name, error=str(e))
         raise HTTPException(status_code=500, detail="Query execution failed")
-    finally:
-        if neo4j_client is not None:
-            neo4j_client.close()

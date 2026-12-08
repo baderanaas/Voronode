@@ -12,7 +12,7 @@ VoronodeLogger.configure("voronode-api", level=settings.log_level)
 logger = get_logger(__name__)
 
 from backend.api.routes import router
-from backend.api.routers.health import close_health_clients
+from backend.graph.client import close_shared_neo4j_client
 
 # Create FastAPI app
 app = FastAPI(
@@ -53,7 +53,7 @@ async def shutdown_event():
     try:
         close_pool()
     finally:
-        close_health_clients()
+        close_shared_neo4j_client()
 
 
 # Root endpoint

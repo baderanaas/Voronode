@@ -34,7 +34,7 @@ def _get_health(health, neo4j_factory=None):
     app = FastAPI()
     app.include_router(health.router)
     factory = neo4j_factory or Mock(return_value=Mock(verify_connectivity=Mock(return_value=True)))
-    with patch.object(health, "Neo4jClient", factory):
+    with patch.object(health, "get_shared_neo4j_client", factory):
         return TestClient(app).get("/health")
 
 
@@ -62,21 +62,6 @@ def test_chroma_coming_back_is_picked_up():
 
     assert (first, too_soon, later) == (False, False, True)
     assert factory.call_count == 2
-
-
-def test_neo4j_driver_is_reused_and_closed_on_shutdown():
-    up = Mock(verify_connectivity=Mock(return_value=True))
-    health = _import_health_with_chroma(Mock(return_value=up))
-    neo4j = Mock(verify_connectivity=Mock(return_value=True))
-    factory = Mock(return_value=neo4j)
-
-    for _ in range(3):
-        assert _get_health(health, factory).json()["services"]["neo4j"] is True
-    health.close_health_clients()
-
-    assert factory.call_count == 1
-    neo4j.close.assert_called_once()
-    assert health._neo4j_client is None
 
 
 def test_neo4j_driver_failure_reports_down():
