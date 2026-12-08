@@ -11,8 +11,11 @@ container, so every request arrives from the same address and an IP limit
 would lock every login at once.
 
 State lives in process memory: each API replica keeps its own counts, and a
-restart clears them. At most MAX_TRACKED_USERNAMES are tracked; past that
-the username whose last failure is oldest is forgotten first.
+restart clears them. Past MAX_TRACKED_USERNAMES, the username whose last
+failure is oldest is forgotten first, but a locked username is never
+forgotten: otherwise failing logins for many other names would unlock it.
+Locked usernames take no new failures, so they can only grow the table as
+fast as an attacker can lock new ones.
 """
 
 import threading
@@ -60,14 +63,17 @@ class LoginThrottle:
                 return 0.0
             return self.window_seconds - (now - self._failures[key][0])
 
-    def record_failure(self, key: str) -> None:
-        """Count one failed attempt against key."""
+    def record_failure(self, key: str, limit: int) -> None:
+        """Count one failed attempt against key; limit is the lockout threshold."""
         with self._lock:
             now = self._clock()
             self._failures.setdefault(key, deque()).append(now)
             self._failures.move_to_end(key)
-            while len(self._failures) > self.max_keys:
-                self._failures.popitem(last=False)
+            for oldest in list(self._failures):
+                if len(self._failures) <= self.max_keys:
+                    break
+                if oldest != key and self._recent(oldest, now) < limit:
+                    self._failures.pop(oldest, None)
 
     def reset(self, key: str) -> None:
         """Forget key's failures."""

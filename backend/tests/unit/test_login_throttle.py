@@ -97,9 +97,21 @@ def test_failures_on_other_usernames_never_lock_this_one(api):
 def test_tracked_usernames_are_bounded(clock):
     throttle = LoginThrottle(window_seconds=900, clock=clock, max_keys=3)
     for name in ("a", "b", "c", "d"):
-        throttle.record_failure(name)
+        throttle.record_failure(name, limit=5)
 
     assert list(throttle._failures) == ["b", "c", "d"]
+
+
+def test_locked_username_is_not_evicted_by_a_flood_of_others(clock):
+    throttle = LoginThrottle(window_seconds=900, clock=clock, max_keys=3)
+    for _ in range(5):
+        throttle.record_failure("victim", limit=5)
+
+    for i in range(10):
+        throttle.record_failure(f"noise{i}", limit=5)
+
+    assert throttle.retry_after("victim", 5) > 0
+    assert len(throttle._failures) == 3
 
 
 def test_overlong_password_fails_login_like_any_wrong_password(api):

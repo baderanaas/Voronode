@@ -69,7 +69,7 @@ def login(form: OAuth2PasswordRequestForm = Depends()):
     if not user:
         burn_password_check(form.password)
     if not user or not verify_password(form.password, user["hashed_pw"]):
-        login_throttle.record_failure(key)
+        login_throttle.record_failure(key, settings.login_max_failures_per_user)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect username or password",
