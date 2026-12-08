@@ -153,7 +153,7 @@ try:
                 workflow_details = api.get_workflow(workflow_id)
                 state = workflow_details.get("state", {})
                 anomalies = state.get("anomalies", [])
-                invoice_data = state.get("extracted_data", {})  # Fixed: was "invoice"
+                invoice_data = state.get("extracted_data") or {}  # Fixed: was "invoice"
 
                 with st.container():
                     # Header row

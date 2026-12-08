@@ -83,7 +83,9 @@ def structure_invoice_node(state: WorkflowState) -> Dict[str, Any]:
         state: Current workflow state with raw_text
 
     Returns:
-        Updated state with extracted_data or retry feedback
+        Updated state with extracted_data or retry feedback. A failed
+        attempt clears extracted_data so the previous attempt's data is
+        not validated again.
     """
     logger.debug(
         "node_structure_invoice_started",
@@ -132,6 +134,7 @@ def structure_invoice_node(state: WorkflowState) -> Dict[str, Any]:
         )
 
         return {
+            "extracted_data": None,
             "error_history": [error],
         }
 
@@ -209,7 +212,9 @@ def critic_agent_node(state: WorkflowState) -> Dict[str, Any]:
         state: Current workflow state with anomalies
 
     Returns:
-        Updated state with critic_feedback and incremented retry_count
+        Updated state with critic_feedback and incremented retry_count.
+        retry_count goes up even when the critic itself fails, so the
+        retry loop always ends in quarantine after max_retries.
     """
     logger.debug(
         "node_critic_agent_started",
@@ -229,7 +234,7 @@ def critic_agent_node(state: WorkflowState) -> Dict[str, Any]:
         prompt = f"""You are a financial document quality control expert. Review the following extraction anomalies and provide SPECIFIC corrections.
 
 EXTRACTED INVOICE DATA:
-{state.get("extracted_data", {})}
+{state.get("extracted_data") or "(extraction failed: no data)"}
 
 ANOMALIES DETECTED:
 {anomalies_text}
@@ -279,6 +284,7 @@ Return ONLY the correction instructions, be concise and actionable.
         )
 
         return {
+            "retry_count": state.get("retry_count", 0) + 1,
             "error_history": [error],
         }
 
@@ -573,7 +579,7 @@ def finalize_node(state: WorkflowState) -> Dict[str, Any]:
 
     final_report = {
         "document_id": state["document_id"],
-        "invoice_number": state.get("extracted_data", {}).get("invoice_number"),
+        "invoice_number": (state.get("extracted_data") or {}).get("invoice_number"),
         "neo4j_id": state.get("neo4j_id"),
         "extraction_confidence": state.get("extraction_confidence"),
         "risk_level": state.get("risk_level"),

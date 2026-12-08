@@ -120,7 +120,7 @@ def test_resume_restores_owner_on_legacy_state(mock_compile, mock_store_cls):
     store = mock_store_cls.return_value
     store.get_workflow.return_value = {
         "user_id": "user-a",
-        "state": {"document_id": "d1", "paused": True},
+        "state": {"document_id": "d1", "paused": True, "extracted_data": {"invoice_number": "INV-1"}},
     }
     workflow = mock_compile.return_value
     workflow.stream.return_value = []

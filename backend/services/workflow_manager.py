@@ -13,6 +13,10 @@ from backend.core.config import settings
 logger = get_logger(__name__)
 
 
+class NothingToApprove(ValueError):
+    """Approval was requested for a workflow that has no extracted invoice."""
+
+
 class WorkflowManager:
     """Manages LangGraph workflow execution and state."""
 
@@ -188,6 +192,10 @@ class WorkflowManager:
         updates = {"human_feedback": human_feedback, "paused": False}
 
         # Handle approval
+        if human_feedback.get("approved") and not state.get("extracted_data"):
+            raise NothingToApprove(
+                "This invoice was never extracted; send corrections or reject it"
+            )
         if human_feedback.get("approved"):
             # Override anomalies and risk level if approved
             updates["risk_level"] = "low"

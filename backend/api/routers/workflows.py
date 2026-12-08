@@ -13,7 +13,7 @@ from backend.api.schemas import (
     WorkflowStatusResponse,
 )
 from backend.auth.dependencies import get_current_user
-from backend.services.workflow_manager import WorkflowManager
+from backend.services.workflow_manager import NothingToApprove, WorkflowManager
 
 router = APIRouter(prefix="/workflows", tags=["workflows"])
 logger = get_logger(__name__)
@@ -83,7 +83,7 @@ async def resume_workflow(
         final_state = get_workflow_manager().resume_workflow(
             document_id, human_feedback, user_id=user_id
         )
-        extracted_data = final_state.get("extracted_data", {})
+        extracted_data = final_state.get("extracted_data") or {}
         anomaly_dicts = final_state.get("anomalies", [])
         return InvoiceUploadResponse(
             success=final_state.get("status") == "completed",
@@ -101,6 +101,8 @@ async def resume_workflow(
             risk_level=final_state.get("risk_level"),
             requires_review=False,
         )
+    except NothingToApprove as e:
+        raise HTTPException(status_code=409, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except PermissionError:

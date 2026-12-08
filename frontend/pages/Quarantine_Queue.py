@@ -71,7 +71,7 @@ try:
 
             # Extract invoice data and anomalies
             state = workflow_details.get("state", {})
-            invoice_data = state.get("extracted_data", {})  # Fixed: was "invoice"
+            invoice_data = state.get("extracted_data") or {}  # Fixed: was "invoice"
             anomalies = state.get("anomalies", [])
             quarantine_reason = state.get("pause_reason") or state.get("quarantine_reason", "Unknown")
 
