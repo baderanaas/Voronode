@@ -79,3 +79,15 @@ def test_chat_failure_hides_the_exception(client, path):
         response = client.post(path, data={"message": "hi"})
 
     _assert_hidden(response.text)
+
+
+
+def test_resume_value_error_does_not_echo_its_message(client):
+    manager = Mock()
+    manager.resume_workflow.side_effect = ValueError(SECRET)
+
+    with patch.object(workflows, "get_workflow_manager", return_value=manager):
+        response = client.post("/api/workflows/d1/resume", json={"approved": False})
+
+    assert response.status_code == 404
+    assert "secret-host" not in response.text

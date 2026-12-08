@@ -1,6 +1,5 @@
 """Workflow management endpoints."""
 
-import threading
 from typing import List, Optional
 
 from backend.core.logging import get_logger
@@ -15,22 +14,13 @@ from backend.api.schemas import (
 )
 from backend.auth.dependencies import get_current_user
 from backend.api.errors import public_error
-from backend.services.workflow_manager import NothingToApprove, WorkflowManager
+from backend.services.workflow_manager import (
+    NothingToApprove,
+    get_shared_workflow_manager as get_workflow_manager,
+)
 
 router = APIRouter(prefix="/workflows", tags=["workflows"])
 logger = get_logger(__name__)
-
-_workflow_manager: WorkflowManager | None = None
-_workflow_manager_lock = threading.Lock()
-
-
-def get_workflow_manager() -> WorkflowManager:
-    global _workflow_manager
-    with _workflow_manager_lock:
-        if _workflow_manager is None:
-            _workflow_manager = WorkflowManager()
-        return _workflow_manager
-
 
 @router.get("/quarantined", response_model=List[QuarantinedWorkflowResponse])
 def get_quarantined_workflows(current_user: dict = Depends(get_current_user)):
@@ -107,8 +97,8 @@ def resume_workflow(
         )
     except NothingToApprove as e:
         raise HTTPException(status_code=409, detail=str(e))
-    except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Workflow not found or not paused")
     except PermissionError:
         raise HTTPException(status_code=404, detail="Workflow not found")
     except Exception as e:
