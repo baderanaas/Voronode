@@ -169,3 +169,21 @@ def test_workflow_tool_hides_foreign_row_even_if_manager_returns_it():
 
     assert result["status"] == "failed"
     assert "workflow" not in result
+
+
+def test_saving_keeps_the_existing_owner(pool):
+    pool.execute.return_value.rowcount = 1
+
+    WorkflowStore().save_workflow("d1", {"status": "processing"}, user_id="user-a")
+
+    sql = pool.execute.call_args.args[0]
+    update = sql.split("DO UPDATE SET", 1)[1]
+    assert "user_id     = EXCLUDED.user_id" not in update
+    assert "WHERE workflow_states.user_id = EXCLUDED.user_id" in update
+
+
+def test_saving_another_users_document_is_refused(pool):
+    pool.execute.return_value.rowcount = 0
+
+    with pytest.raises(PermissionError):
+        WorkflowStore().save_workflow("d1", {"status": "processing"}, user_id="user-b")

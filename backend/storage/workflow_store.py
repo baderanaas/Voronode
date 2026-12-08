@@ -29,22 +29,26 @@ class WorkflowStore:
         *,
         user_id: str,
     ):
-        """Save or update workflow state; every row must have an owner."""
+        """Save or update workflow state; every row must have an owner.
+
+        An existing row keeps its owner: saving another user's document_id
+        raises PermissionError instead of taking the row over.
+        """
         _require_owner(user_id)
         with get_pool().connection() as conn:
-            conn.execute(
+            cursor = conn.execute(
                 """
                 INSERT INTO workflow_states
                     (document_id, user_id, status, paused, risk_level, retry_count, state_json, updated_at)
                 VALUES (%s, %s, %s, %s, %s, %s, %s, NOW())
                 ON CONFLICT (document_id) DO UPDATE SET
-                    user_id     = EXCLUDED.user_id,
                     status      = EXCLUDED.status,
                     paused      = EXCLUDED.paused,
                     risk_level  = EXCLUDED.risk_level,
                     retry_count = EXCLUDED.retry_count,
                     state_json  = EXCLUDED.state_json,
                     updated_at  = NOW()
+                WHERE workflow_states.user_id = EXCLUDED.user_id
                 """,
                 (
                     document_id,
@@ -56,6 +60,8 @@ class WorkflowStore:
                     json.dumps(state),
                 ),
             )
+            if cursor.rowcount == 0:
+                raise PermissionError("Workflow not found")
         logger.debug("workflow_state_saved", document_id=document_id, status=state.get("status"))
 
     def get_workflow(self, document_id: str) -> Optional[Dict[str, Any]]:
