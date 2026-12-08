@@ -22,7 +22,7 @@ from typing import Callable, Dict, Any, List, Optional
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
 
 from backend.core.circuit_breaker import ToolCircuitBreakerManager, CircuitOpenError
-from backend.core.outages import OUTAGE_ERRORS
+from backend.core.outages import OUTAGE_ERRORS, is_outage
 
 logger = get_logger(__name__)
 
@@ -110,6 +110,7 @@ class ExecutorAgent:
             failure_threshold=circuit_breaker_threshold,
             timeout=circuit_breaker_timeout,
             expected_exception=OUTAGE_ERRORS,
+            is_failure=is_outage,
         )
         self._tools_lock = threading.Lock()
         self._initialize_tools()

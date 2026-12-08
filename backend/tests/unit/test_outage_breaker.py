@@ -9,6 +9,7 @@ import openai
 import pytest
 import requests
 from neo4j import GraphDatabase
+from urllib3.exceptions import ProtocolError
 
 from backend.agents import executor_agent, orchestrator
 from backend.agents.tools.compliance_check_tool import ComplianceCheckTool
@@ -16,7 +17,7 @@ from backend.agents.tools.cypher_query_tool import CypherQueryTool
 from backend.agents.tools.graph_explorer_tool import GraphExplorerTool
 from backend.agents.tools.vector_search_tool import VectorSearchTool
 from backend.agents.tools.web_search_tool import WebSearchTool
-from backend.core.outages import OUTAGE_ERRORS, DependencyUnavailable
+from backend.core.outages import OUTAGE_ERRORS, DependencyUnavailable, is_outage
 from backend.graph.client import Neo4jClient
 from backend.services.llm_client import AnthropicClient, GroqClient, OpenAIClient
 from backend.vector.client import ChromaDBClient
@@ -100,8 +101,32 @@ def test_unreachable_llm_api_is_an_outage(name):
     wrapper = wrapper_cls()
     wrapper.client = sdk()
 
-    with pytest.raises(OUTAGE_ERRORS):
+    with pytest.raises(OUTAGE_ERRORS) as raised:
         wrapper.extract_json("Return {}")
+
+    assert is_outage(raised.value)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        httpx.ConnectError("refused"),
+        httpx.ConnectTimeout("no answer"),
+        requests.ConnectTimeout("no answer"),
+        ConnectionRefusedError("refused"),
+        DependencyUnavailable("Could not connect"),
+    ],
+    ids=lambda e: type(e).__name__,
+)
+def test_connect_failures_open_the_breaker(shared, error):
+    tool = Mock(run=Mock(side_effect=error))
+    shared(Mock(return_value=tool))
+
+    for _ in range(4):
+        result = _first_result(orchestrator.executor_node(_state()))
+
+    assert result["error_type"] == "circuit_open"
+    assert tool.run.call_count == 3
 
 
 def test_cypher_tool_lets_real_anthropic_outage_through():
@@ -171,6 +196,44 @@ def test_neo4j_outage_opens_the_breaker(shared):
 
     assert result["error_type"] == "circuit_open"
     run.assert_not_called()
+
+
+def _slow_request_errors():
+    request = httpx.Request("POST", "https://api.anthropic.com")
+    response = httpx.Response(500, request=request)
+    return {
+        "llm_read_timeout": anthropic.APITimeoutError(request=request),
+        "llm_5xx": anthropic.InternalServerError("boom", response=response, body=None),
+        "http_read_timeout": httpx.ReadTimeout("slow", request=request),
+        "requests_read_timeout": requests.ReadTimeout("slow"),
+        "socket_timeout": TimeoutError("slow"),
+        "llm_dropped_mid_response": _sdk_error_caused_by(httpx.RemoteProtocolError("closed")),
+        "requests_aborted": requests.ConnectionError(ProtocolError("Connection aborted.")),
+        "connection_reset": ConnectionResetError("reset by peer"),
+    }
+
+
+def _sdk_error_caused_by(cause):
+    request = httpx.Request("POST", "https://api.anthropic.com")
+    try:
+        try:
+            raise cause
+        except Exception as err:
+            raise anthropic.APIConnectionError(request=request) from err
+    except anthropic.APIConnectionError as wrapped:
+        return wrapped
+
+
+@pytest.mark.parametrize("name", sorted(_slow_request_errors()))
+def test_errors_a_request_can_cause_never_open_the_breaker(shared, name):
+    error = _slow_request_errors()[name]
+    tool = Mock(run=Mock(side_effect=error))
+    shared(Mock(return_value=tool))
+
+    for _ in range(5):
+        orchestrator.executor_node(_state())
+
+    assert tool.run.call_count == 5
 
 
 def test_outage_while_building_opens_the_breaker(shared):

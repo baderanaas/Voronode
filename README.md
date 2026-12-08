@@ -277,7 +277,7 @@ ExecutorAgent registers 8 tools:
 
 UploadAgent uses 3 more: `InvoiceUploadTool`, `ContractUploadTool`, `BudgetUploadTool`.
 
-Executor tools: `.run(query, action, user_id[, context])` · 30s timeout · circuit breaker per tool, shared by all users: 3 consecutive dependency outages → 60s cooldown. Outages are the errors in `backend/core/outages.py`: Neo4j unavailable, ChromaDB or Tavily unreachable, LLM API connection errors and 5xx responses. Tools let these through and report every other error as a failed result, so a user's bad input never opens the circuit. A dependency that is down while a tool is being built counts too. The executor's own 30s timeout does not count.
+Executor tools: `.run(query, action, user_id[, context])` · 30s timeout · circuit breaker per tool, shared by all users: 3 consecutive dependency outages → 60s cooldown. Outages are the errors in `backend/core/outages.py`: Neo4j unavailable, ChromaDB or Tavily unreachable, LLM APIs unreachable. Only failures to connect at all count (`is_outage`): read timeouts, provider 5xx responses and connections dropped mid-response do not, because one user's large or crafted request can cause them. Tools let these through and report every other error as a failed result, so a user's bad input never opens the circuit. A dependency that is down while a tool is being built counts too. The executor's own 30s timeout does not count.
 
 ---
 

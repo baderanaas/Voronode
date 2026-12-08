@@ -8,7 +8,7 @@ for a cooldown period.
 
 import threading
 import time
-from typing import Dict, Callable, Any, Tuple, Type, Union
+from typing import Dict, Callable, Any, Optional, Tuple, Type, Union
 from enum import Enum
 from backend.core.logging import get_logger
 
@@ -41,6 +41,7 @@ class CircuitBreaker:
         failure_threshold: int = 5,
         timeout: int = 60,
         expected_exception: Union[Type[BaseException], Tuple[Type[BaseException], ...]] = Exception,
+        is_failure: Optional[Callable[[BaseException], bool]] = None,
     ):
         """
         Initialize circuit breaker.
@@ -52,10 +53,13 @@ class CircuitBreaker:
             expected_exception: Exception type, or tuple of types, that counts as a
                 failure (default: Exception). Other exceptions pass through
                 without changing the breaker's state.
+            is_failure: Optional check on an expected exception; when it
+                returns False the exception passes through uncounted
         """
         self.failure_threshold = failure_threshold
         self.timeout = timeout
         self.expected_exception = expected_exception
+        self.is_failure = is_failure
 
         self.failure_count = 0
         self.last_failure_time = None
@@ -94,7 +98,9 @@ class CircuitBreaker:
         try:
             # Execute function
             result = func(*args, **kwargs)
-        except self.expected_exception:
+        except self.expected_exception as e:
+            if self.is_failure is not None and not self.is_failure(e):
+                raise
             with self._lock:
                 # Failure! Increment counter
                 self.failure_count += 1
@@ -167,6 +173,7 @@ class ToolCircuitBreakerManager:
         failure_threshold: int = 3,
         timeout: int = 30,
         expected_exception: Union[Type[BaseException], Tuple[Type[BaseException], ...]] = Exception,
+        is_failure: Optional[Callable[[BaseException], bool]] = None,
     ):
         """
         Initialize manager.
@@ -175,10 +182,12 @@ class ToolCircuitBreakerManager:
             failure_threshold: Failures before opening circuit
             timeout: Cooldown period in seconds
             expected_exception: Exception type(s) each breaker counts as failures
+            is_failure: Check each breaker applies to an expected exception
         """
         self.failure_threshold = failure_threshold
         self.timeout = timeout
         self.expected_exception = expected_exception
+        self.is_failure = is_failure
         self.breakers: Dict[str, CircuitBreaker] = {}
         self._lock = threading.Lock()
 
@@ -198,6 +207,7 @@ class ToolCircuitBreakerManager:
                     failure_threshold=self.failure_threshold,
                     timeout=self.timeout,
                     expected_exception=self.expected_exception,
+                    is_failure=self.is_failure,
                 )
             return self.breakers[tool_name]
 

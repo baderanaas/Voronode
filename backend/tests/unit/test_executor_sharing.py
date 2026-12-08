@@ -47,7 +47,7 @@ def test_executor_and_tools_built_once_across_requests(fresh_shared):
 
 
 def test_outage_failures_open_breaker_across_requests(fresh_shared):
-    tool = Mock(run=Mock(side_effect=ConnectionError("neo4j down")))
+    tool = Mock(run=Mock(side_effect=ConnectionRefusedError("neo4j down")))
     fresh_shared({"CypherQueryTool": Mock(return_value=tool)})
 
     for _ in range(3):
