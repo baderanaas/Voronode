@@ -6,9 +6,7 @@ Real-time monitoring of invoice processing and risk alerts.
 
 import streamlit as st
 import sys
-import time
 from pathlib import Path
-from datetime import datetime
 
 # Add paths
 frontend_path = Path(__file__).parent.parent
@@ -234,7 +232,7 @@ with st.sidebar:
                             "count": len(anomalies),
                         }
                     )
-            except:
+            except Exception:
                 pass
 
         if high_priority:
@@ -251,7 +249,7 @@ with st.sidebar:
         else:
             st.success("✅ No high-priority alerts")
 
-    except Exception as e:
+    except Exception:
         st.warning("Could not load alerts")
 
     st.markdown("---")

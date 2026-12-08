@@ -10,14 +10,13 @@ import sys
 from pathlib import Path
 import networkx as nx
 import plotly.graph_objects as go
-from typing import List, Dict, Any
+from typing import Dict, Any
 
 # Add paths
 frontend_path = Path(__file__).parent.parent
 sys.path.insert(0, str(frontend_path))
 
 from utils.api_client import APIClient
-from utils.formatters import format_currency, format_date
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -408,7 +407,7 @@ with st.sidebar:
         st.metric("Total Nodes", stats.get("total_nodes", 0))
         st.metric("Relationships", stats.get("total_relationships", 0))
 
-    except:
+    except Exception:
         st.info("Stats unavailable")
 
     st.markdown("---")

@@ -19,7 +19,6 @@ from decimal import Decimal
 from datetime import datetime
 
 from backend.services.llm_client import GroqClient
-from backend.core.models import BudgetLine
 
 logger = get_logger(__name__)
 
@@ -108,7 +107,7 @@ class BudgetExtractor:
             # Assume budget is in first sheet or sheet named "Budget"
             try:
                 df = pd.read_excel(file_path, sheet_name="Budget")
-            except:
+            except ValueError:
                 df = pd.read_excel(file_path, sheet_name=0)
 
         elif suffix == ".csv":
