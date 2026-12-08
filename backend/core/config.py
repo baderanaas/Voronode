@@ -95,6 +95,7 @@ class Settings(BaseSettings):
     jwt_expiry_minutes: int = 60 * 24  # 24 hours
     login_max_failures_per_user: int = 5
     login_failure_window_seconds: int = 15 * 60
+    cors_allowed_origins: list[str] = []
 
     # General
     log_level: str = "INFO"
