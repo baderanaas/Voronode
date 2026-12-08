@@ -36,6 +36,7 @@ TOOL_MODULES: Dict[str, str] = {
     "DateTimeTool": "datetime_tool",
     "WebSearchTool": "web_search_tool",
     "PythonREPLTool": "python_repl_tool",
+    "WorkflowTool": "workflow_tool",
 }
 """Executor tool name -> module in backend.agents.tools defining a class of that name."""
 
@@ -297,13 +298,13 @@ class ExecutorAgent:
             )
         elif "not found" in technical_msg.lower() or "no results" in technical_msg.lower():
             return (
-                f"I couldn't find any matching data for your query. "
-                f"Try rephrasing or checking if the data exists in the system."
+                "I couldn't find any matching data for your query. "
+                "Try rephrasing or checking if the data exists in the system."
             )
         elif "connection" in technical_msg.lower():
             return (
-                f"I'm having trouble connecting to the database. "
-                f"Please try again in a moment."
+                "I'm having trouble connecting to the database. "
+                "Please try again in a moment."
             )
         else:
             # Generic error - still make it friendlier

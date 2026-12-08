@@ -6,12 +6,18 @@ Approving or rejecting a quarantined item is left to a person in the
 Quarantine Queue page, so text the agent reads cannot approve an invoice.
 """
 
+from datetime import datetime
 from backend.core.logging import get_logger
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, Optional
 
 from backend.services.workflow_manager import WorkflowManager
 
 logger = get_logger(__name__)
+
+
+def _iso(value: Any) -> Any:
+    """Postgres returns datetimes; tool results must be plain JSON values."""
+    return value.isoformat() if isinstance(value, datetime) else value
 
 
 class WorkflowTool:
@@ -129,9 +135,9 @@ class WorkflowTool:
                     "status": wf.get("status"),
                     "risk_level": state.get("risk_level"),
                     "pause_reason": state.get("pause_reason"),
-                    "created_at": wf.get("created_at"),
+                    "created_at": _iso(wf.get("created_at")),
                     "document_type": state.get("document_type"),
-                    "extracted_data": state.get("extracted_data", {}),
+                    "extracted_data": state.get("extracted_data") or {},
                     "anomalies": state.get("anomalies", []),
                 })
 
@@ -147,7 +153,7 @@ class WorkflowTool:
             logger.error("workflow_tool_get_quarantined_failed", error=str(e))
             return {
                 "status": "failed",
-                "error": f"Failed to retrieve quarantined workflows: {e}",
+                "error": "Failed to retrieve quarantined workflows",
             }
 
     def _get_workflow_status(self, workflow_id: str, user_id: str) -> Dict[str, Any]:
@@ -166,8 +172,8 @@ class WorkflowTool:
             simplified = {
                 "workflow_id": workflow.get("document_id"),
                 "status": workflow.get("status"),
-                "created_at": workflow.get("created_at"),
-                "updated_at": workflow.get("updated_at"),
+                "created_at": _iso(workflow.get("created_at")),
+                "updated_at": _iso(workflow.get("updated_at")),
                 "document_type": state.get("document_type"),
                 "current_node": state.get("current_node"),
                 "risk_level": state.get("risk_level"),
@@ -189,5 +195,5 @@ class WorkflowTool:
             logger.error("workflow_tool_get_status_failed", workflow_id=workflow_id, error=str(e))
             return {
                 "status": "failed",
-                "error": f"Failed to get status for workflow '{workflow_id}': {e}",
+                "error": f"Failed to get status for workflow '{workflow_id}'",
             }

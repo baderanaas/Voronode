@@ -187,3 +187,40 @@ def test_resume_refuses_other_owner(mock_compile, mock_store_cls):
     with pytest.raises(PermissionError):
         WorkflowManager().resume_workflow("d1", {"approved": True}, user_id="user-a")
     mock_compile.return_value.stream.assert_not_called()
+
+
+def test_workflow_tool_is_registered_with_the_executor():
+    """The planner prompt offers WorkflowTool, so the executor must be able to run it."""
+    from backend.agents import executor_agent
+    from backend.agents.tools.workflow_tool import WorkflowTool
+
+    assert executor_agent.load_tool_class("WorkflowTool") is WorkflowTool
+
+
+def test_workflow_tool_returns_json_ready_values(workflow_tool):
+    """Postgres datetimes become ISO strings, and failures carry no exception text."""
+    import json
+    from datetime import datetime, timezone
+
+    tool, manager = workflow_tool
+    when = datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc)
+    manager.get_quarantined_workflows.return_value = [
+        {"document_id": "d1", "status": "quarantined", "created_at": when,
+         "state": {"extracted_data": None}}
+    ]
+    manager.get_workflow_status.return_value = {
+        "document_id": "d1", "user_id": "user-a", "status": "quarantined",
+        "created_at": when, "updated_at": when, "state": {},
+    }
+
+    listed = tool.run(action="list_quarantined", user_id="user-a")
+    status = tool.run(action="get_status|workflow_id=d1", user_id="user-a")
+    json.dumps([listed, status])
+
+    assert listed["workflows"][0]["created_at"] == when.isoformat()
+    assert listed["workflows"][0]["extracted_data"] == {}
+    assert status["workflow"]["updated_at"] == when.isoformat()
+
+    manager.get_quarantined_workflows.side_effect = RuntimeError("postgres://secret-host")
+    failed = tool.run(action="list_quarantined", user_id="user-a")
+    assert "secret-host" not in failed["error"]
