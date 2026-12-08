@@ -162,20 +162,47 @@ class ContractComplianceAuditor:
         Validate retention calculation.
 
         Expected retention = invoice.amount × contract.retention_rate
+
+        Only invoices that state retention are checked against the rate. Most
+        invoices leave it off and the owner withholds it at payment, so a
+        missing retention line is not a violation; when the contract has a
+        retention rate it is reported as a low-severity note
+        (retention_not_stated) for a reviewer to confirm. A retention line may be written as a deduction
+        (negative total); each line counts by its size, so a line and its
+        reversal add up instead of cancelling out.
         """
         anomalies = []
-
-        # Calculate expected retention
-        expected_retention = invoice.amount * contract_terms.retention_rate
 
         # Try to find actual retention from invoice
         # This could be in a separate field or in payment terms
         # For now, we'll check if line items include a retention line
-        actual_retention = Decimal(0)
+        retention_lines = [
+            item for item in invoice.line_items if "retention" in item.description.lower()
+        ]
+        if not retention_lines:
+            if contract_terms.retention_rate > 0:
+                anomalies.append(
+                    ComplianceAnomaly(
+                        type="retention_not_stated",
+                        severity="low",
+                        message=(
+                            f"Invoice lists no retention; the contract withholds "
+                            f"{contract_terms.retention_rate * 100}%. Confirm it is "
+                            f"withheld at payment."
+                        ),
+                        contract_id=invoice.contract_id or "UNKNOWN",
+                        contract_clause="Retention Rate",
+                        expected=float(invoice.amount * contract_terms.retention_rate),
+                        actual=None,
+                        invoice_id=invoice.id,
+                    )
+                )
+            return anomalies
 
-        for item in invoice.line_items:
-            if "retention" in item.description.lower():
-                actual_retention += item.total
+        # Calculate expected retention
+        expected_retention = invoice.amount * contract_terms.retention_rate
+
+        actual_retention = sum((abs(item.total) for item in retention_lines), Decimal(0))
 
         # Allow 1% tolerance for rounding
         tolerance = invoice.amount * Decimal("0.01")

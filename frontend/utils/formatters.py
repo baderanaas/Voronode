@@ -172,6 +172,7 @@ def get_anomaly_icon(anomaly_type: str) -> str:
         "date_mismatch": "📅",
         "amount_discrepancy": "💰",
         "retention_violation": "⚖️",
+        "retention_not_stated": "⚖️",
         "price_mismatch": "💲",
         "billing_cap_exceeded": "🚫",
         "scope_violation": "🔍",
