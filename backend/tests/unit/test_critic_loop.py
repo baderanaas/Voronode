@@ -176,3 +176,18 @@ def test_validation_crash_clears_the_previous_attempts_anomalies():
     assert isinstance(update["anomalies"], Overwrite)
     assert update["anomalies"].value == []
     assert update["risk_level"] == "unknown"
+    assert update["compliance_anomalies"] == []
+    assert update["compliance_audit_failed"] is False
+
+
+def test_failed_extraction_clears_stale_compliance_results():
+    with patch.object(nodes, "InvoiceExtractor") as extractor:
+        extractor.return_value.structure_invoice.side_effect = RuntimeError("groq down")
+        update = nodes.structure_invoice_node(
+            {"document_id": "d1", "raw_text": "text", "retry_count": 1,
+             "compliance_anomalies": [{"type": "billing_cap_exceeded"}],
+             "compliance_audit_failed": True}
+        )
+
+    assert update["compliance_anomalies"] == []
+    assert update["compliance_audit_failed"] is False
