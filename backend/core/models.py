@@ -125,7 +125,7 @@ class ComplianceAnomaly(BaseModel):
 
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     type: str = Field(
-        description="Anomaly type: retention_violation, price_mismatch, billing_cap_exceeded, scope_violation"
+        description="Anomaly type: retention_violation, retention_not_stated, price_mismatch, billing_cap_exceeded, scope_violation"
     )
     severity: str = Field(description="Severity level: low, medium, high, critical")
     message: str = Field(description="Human-readable description of the anomaly")

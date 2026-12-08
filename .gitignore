@@ -368,3 +368,5 @@ chroma_data/
 backend/tests/fixtures/
 *.md
 !README.md
+# graphify knowledge graph output
+graphify-out/

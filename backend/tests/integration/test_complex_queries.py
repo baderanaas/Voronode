@@ -94,6 +94,7 @@ def run_query(query_info: dict, graph):
     try:
         initial_state = {
             "user_query": query_info['query'],
+            "user_id": "integration-test-user",
             "conversation_history": [],
             "retry_count": 0,
         }
@@ -110,7 +111,7 @@ def run_query(query_info: dict, graph):
         print(f"\n[OK] Route: {route}")
         print(f"[OK] Mode: {mode}")
         print(f"[OK] Retries: {retries}")
-        print(f"\nResponse:")
+        print("\nResponse:")
         print("-" * 70)
         print(response[:300] + "..." if len(response) > 300 else response)
         print("-" * 70)

@@ -6,9 +6,7 @@ Real-time monitoring of invoice processing and risk alerts.
 
 import streamlit as st
 import sys
-import time
 from pathlib import Path
-from datetime import datetime
 
 # Add paths
 frontend_path = Path(__file__).parent.parent
@@ -22,6 +20,7 @@ from utils.formatters import (
 )
 from components.anomaly_badge import render_anomaly_badge, get_severity_level
 from utils.logger import get_logger
+from utils.refresh import auto_refresh as schedule_refresh
 
 logger = get_logger(__name__)
 
@@ -37,19 +36,11 @@ col1, col2, col3 = st.columns([1, 1, 4])
 
 with col1:
     if st.button("🔄 Refresh"):
-        st.session_state.pop("_risk_stats", None)
-        st.session_state.pop("_risk_stats_at", None)
         api.clear_cache()
         st.rerun()
 
 with col2:
     auto_refresh = st.checkbox("Auto-refresh (5s)")
-
-if auto_refresh:
-    import time
-
-    time.sleep(5)
-    st.rerun()
 
 st.markdown("---")
 
@@ -57,15 +48,7 @@ st.markdown("---")
 st.markdown("## 📊 System Overview")
 
 try:
-    # Get graph stats (session-state cache, 60s TTL)
-    _now = time.monotonic()
-    if (
-        st.session_state.get("_risk_stats") is None
-        or (_now - st.session_state.get("_risk_stats_at", 0)) >= 60
-    ):
-        st.session_state["_risk_stats"] = api.get_graph_stats()
-        st.session_state["_risk_stats_at"] = _now
-    graph_stats = st.session_state["_risk_stats"]
+    graph_stats = api.get_graph_stats()
 
     # Get workflow stats
     all_workflows = api.list_workflows()
@@ -163,7 +146,7 @@ try:
                 workflow_details = api.get_workflow(workflow_id)
                 state = workflow_details.get("state", {})
                 anomalies = state.get("anomalies", [])
-                invoice_data = state.get("extracted_data", {})  # Fixed: was "invoice"
+                invoice_data = state.get("extracted_data") or {}  # Fixed: was "invoice"
 
                 with st.container():
                     # Header row
@@ -249,7 +232,7 @@ with st.sidebar:
                             "count": len(anomalies),
                         }
                     )
-            except:
+            except Exception:
                 pass
 
         if high_priority:
@@ -262,21 +245,24 @@ with st.sidebar:
                 )
 
             if st.button("Go to Quarantine Queue"):
-                st.switch_page("pages/2_Quarantine_Queue.py")
+                st.switch_page("pages/Quarantine_Queue.py")
         else:
             st.success("✅ No high-priority alerts")
 
-    except Exception as e:
+    except Exception:
         st.warning("Could not load alerts")
 
     st.markdown("---")
     st.markdown("### 📈 Quick Actions")
 
     if st.button("📤 Upload Invoice", use_container_width=True):
-        st.switch_page("pages/3_Upload_Invoice.py")
+        st.switch_page("pages/Chat.py")
 
     if st.button("🔍 Explore Graph", use_container_width=True):
-        st.switch_page("pages/4_Graph_Explorer.py")
+        st.switch_page("pages/Graph_Explorer.py")
 
     if st.button("📊 View Analytics", use_container_width=True):
-        st.switch_page("pages/5_Analytics.py")
+        st.switch_page("pages/Analytics.py")
+
+if auto_refresh:
+    schedule_refresh(5, key="risk_feed_last_refresh")

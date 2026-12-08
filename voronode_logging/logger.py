@@ -98,10 +98,11 @@ class StructuredFormatter(logging.Formatter):
     - Production: compact single-line JSON (machine-parseable)
     """
 
-    def __init__(self, service_name: str) -> None:
+    def __init__(self, service_name: str, env: Optional[str] = None) -> None:
+        """env picks the format; unset, it falls back to the ENV variable, then production."""
         super().__init__()
         self.service_name = service_name
-        self._is_dev = os.getenv("ENV", "development") in (
+        self._is_dev = (env or os.getenv("ENV", "production")).lower() in (
             "development",
             "dev",
             "local",
@@ -263,8 +264,13 @@ class VoronodeLogger:
         cls,
         service_name: str,
         level: Union[str, LogLevel] = LogLevel.INFO,
+        env: Optional[str] = None,
     ) -> logging.Logger:
-        """Configure the root logger. Call once at application startup."""
+        """Configure the root logger. Call once at application startup.
+
+        env is the deployment environment (development, production, ...); it
+        selects readable or JSON output. Unset, the ENV variable decides.
+        """
         cls._service_name = service_name
 
         if isinstance(level, str):
@@ -288,7 +294,7 @@ class VoronodeLogger:
                 handler.stream.reconfigure(encoding="utf-8")
             except Exception:
                 pass
-        handler.setFormatter(StructuredFormatter(service_name))
+        handler.setFormatter(StructuredFormatter(service_name, env))
         logger.addHandler(handler)
         logger.propagate = False
 

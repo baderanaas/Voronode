@@ -8,6 +8,29 @@ from datetime import datetime
 from typing import Any, Dict, List
 from decimal import Decimal
 
+_HTML_ESCAPES = {
+    ord("&"): "&amp;",
+    ord("<"): "&lt;",
+    ord(">"): "&gt;",
+    ord('"'): "&quot;",
+    ord("'"): "&#x27;",
+    ord("\n"): "<br>",
+    **{ord(c): f"&#{ord(c)};" for c in "[]()!*_`\\#|~:"},
+}
+
+
+def escape_html(value: Any) -> str:
+    """Text safe to place inside HTML passed to st.markdown(unsafe_allow_html=True).
+
+    Values from documents, the backend or the user can carry markup such as
+    <img onerror=...>; escaping makes them display as text. Markdown
+    metacharacters become numeric entities so text such as [x](https://evil)
+    cannot form a link or image. Line breaks (\r\n, \r, \n) become <br> so a
+    blank line cannot end the surrounding HTML block.
+    """
+    text = str(value).replace("\r\n", "\n").replace("\r", "\n")
+    return text.translate(_HTML_ESCAPES)
+
 
 def format_currency(amount: float | Decimal | str) -> str:
     """Format amount as currency."""
@@ -149,6 +172,7 @@ def get_anomaly_icon(anomaly_type: str) -> str:
         "date_mismatch": "📅",
         "amount_discrepancy": "💰",
         "retention_violation": "⚖️",
+        "retention_not_stated": "⚖️",
         "price_mismatch": "💲",
         "billing_cap_exceeded": "🚫",
         "scope_violation": "🔍",

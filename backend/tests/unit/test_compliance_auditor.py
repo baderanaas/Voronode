@@ -11,10 +11,10 @@ Tests all validation rules:
 import pytest
 from decimal import Decimal
 from datetime import date
-from unittest.mock import Mock, MagicMock
+from unittest.mock import MagicMock
 
 from backend.ingestion.compliance_auditor import ContractComplianceAuditor
-from backend.core.models import Invoice, LineItem, Contract
+from backend.core.models import Invoice, LineItem
 
 
 @pytest.fixture
@@ -87,7 +87,7 @@ class TestComplianceAuditorBasics:
             amount=Decimal("10000"),
         )
 
-        anomalies = compliance_auditor.audit_invoice(invoice)
+        anomalies = compliance_auditor.audit_invoice(invoice, user_id="user-a")
 
         assert len(anomalies) == 1
         assert anomalies[0].type == "missing_contract"
@@ -106,7 +106,7 @@ class TestComplianceAuditorBasics:
             session_mock
         )
 
-        anomalies = compliance_auditor.audit_invoice(sample_invoice)
+        anomalies = compliance_auditor.audit_invoice(sample_invoice, user_id="user-a")
 
         assert len(anomalies) == 1
         assert anomalies[0].type == "contract_not_found"
@@ -148,7 +148,7 @@ class TestRetentionValidation:
             MagicMock(single=lambda: {"total_billed": 0}),  # Second call: total billed
         ]
 
-        anomalies = compliance_auditor.audit_invoice(sample_invoice)
+        anomalies = compliance_auditor.audit_invoice(sample_invoice, user_id="user-a")
 
         # Should have no retention violations
         retention_anomalies = [a for a in anomalies if a.type == "retention_violation"]
@@ -184,7 +184,7 @@ class TestRetentionValidation:
             MagicMock(single=lambda: {"total_billed": 0}),  # Second call: total billed
         ]
 
-        anomalies = compliance_auditor.audit_invoice(sample_invoice)
+        anomalies = compliance_auditor.audit_invoice(sample_invoice, user_id="user-a")
 
         # Should have retention violation
         retention_anomalies = [a for a in anomalies if a.type == "retention_violation"]
@@ -218,7 +218,7 @@ class TestRetentionValidation:
             MagicMock(single=lambda: {"total_billed": 0}),  # Second call: total billed
         ]
 
-        anomalies = compliance_auditor.audit_invoice(sample_invoice)
+        anomalies = compliance_auditor.audit_invoice(sample_invoice, user_id="user-a")
 
         # Should have no retention violations (expected 0, actual 0)
         retention_anomalies = [a for a in anomalies if a.type == "retention_violation"]
@@ -247,7 +247,7 @@ class TestUnitPriceValidation:
             MagicMock(single=lambda: {"total_billed": 0}),  # Second call: total billed
         ]
 
-        anomalies = compliance_auditor.audit_invoice(sample_invoice)
+        anomalies = compliance_auditor.audit_invoice(sample_invoice, user_id="user-a")
 
         # Unit prices are within limits (500 < 550, 250 < 275)
         price_anomalies = [a for a in anomalies if a.type == "price_mismatch"]
@@ -276,7 +276,7 @@ class TestUnitPriceValidation:
             MagicMock(single=lambda: {"total_billed": 0}),  # Second call: total billed
         ]
 
-        anomalies = compliance_auditor.audit_invoice(sample_invoice)
+        anomalies = compliance_auditor.audit_invoice(sample_invoice, user_id="user-a")
 
         # Should have price mismatch
         price_anomalies = [a for a in anomalies if a.type == "price_mismatch"]
@@ -307,7 +307,7 @@ class TestUnitPriceValidation:
             MagicMock(single=lambda: {"total_billed": 0}),  # Second call: total billed
         ]
 
-        anomalies = compliance_auditor.audit_invoice(sample_invoice)
+        anomalies = compliance_auditor.audit_invoice(sample_invoice, user_id="user-a")
 
         # Should pass (within 5% tolerance)
         price_anomalies = [a for a in anomalies if a.type == "price_mismatch"]
@@ -335,7 +335,7 @@ class TestBillingCapValidation:
             session_mock
         )
 
-        anomalies = compliance_auditor.audit_invoice(sample_invoice)
+        anomalies = compliance_auditor.audit_invoice(sample_invoice, user_id="user-a")
 
         # Should not exceed cap
         cap_anomalies = [a for a in anomalies if a.type == "billing_cap_exceeded"]
@@ -359,7 +359,7 @@ class TestBillingCapValidation:
             session_mock
         )
 
-        anomalies = compliance_auditor.audit_invoice(sample_invoice)
+        anomalies = compliance_auditor.audit_invoice(sample_invoice, user_id="user-a")
 
         # Should exceed cap
         cap_anomalies = [a for a in anomalies if a.type == "billing_cap_exceeded"]
@@ -384,7 +384,7 @@ class TestBillingCapValidation:
             session_mock
         )
 
-        anomalies = compliance_auditor.audit_invoice(sample_invoice)
+        anomalies = compliance_auditor.audit_invoice(sample_invoice, user_id="user-a")
 
         # Should not exceed cap (exactly at limit is OK)
         cap_anomalies = [a for a in anomalies if a.type == "billing_cap_exceeded"]
@@ -411,7 +411,7 @@ class TestBillingCapValidation:
             session_mock
         )
 
-        anomalies = compliance_auditor.audit_invoice(sample_invoice)
+        anomalies = compliance_auditor.audit_invoice(sample_invoice, user_id="user-a")
 
         # Should not have cap violations (no cap to violate)
         cap_anomalies = [a for a in anomalies if a.type == "billing_cap_exceeded"]
@@ -440,7 +440,7 @@ class TestScopeValidation:
             MagicMock(single=lambda: {"total_billed": 0}),  # Second call: total billed
         ]
 
-        anomalies = compliance_auditor.audit_invoice(sample_invoice)
+        anomalies = compliance_auditor.audit_invoice(sample_invoice, user_id="user-a")
 
         # All cost codes are approved (03-100, 05-200)
         scope_anomalies = [a for a in anomalies if a.type == "scope_violation"]
@@ -476,7 +476,7 @@ class TestScopeValidation:
             MagicMock(single=lambda: {"total_billed": 0}),  # Second call: total billed
         ]
 
-        anomalies = compliance_auditor.audit_invoice(sample_invoice)
+        anomalies = compliance_auditor.audit_invoice(sample_invoice, user_id="user-a")
 
         # Should have scope violation
         scope_anomalies = [a for a in anomalies if a.type == "scope_violation"]
@@ -511,7 +511,7 @@ class TestScopeValidation:
             MagicMock(single=lambda: {"total_billed": 0}),  # Second call: total billed
         ]
 
-        anomalies = compliance_auditor.audit_invoice(sample_invoice)
+        anomalies = compliance_auditor.audit_invoice(sample_invoice, user_id="user-a")
 
         # Should not have scope violations (no approved list to check against)
         scope_anomalies = [a for a in anomalies if a.type == "scope_violation"]
@@ -550,7 +550,7 @@ class TestEdgeCases:
         ]
 
         # Should not crash
-        anomalies = compliance_auditor.audit_invoice(invoice)
+        anomalies = compliance_auditor.audit_invoice(invoice, user_id="user-a")
         assert isinstance(anomalies, list)
 
     def test_multiple_violations_same_invoice(
@@ -583,10 +583,74 @@ class TestEdgeCases:
             session_mock
         )
 
-        anomalies = compliance_auditor.audit_invoice(sample_invoice)
+        anomalies = compliance_auditor.audit_invoice(sample_invoice, user_id="user-a")
 
         # Should have multiple violations
         assert len(anomalies) >= 2
         types = [a.type for a in anomalies]
         assert "price_mismatch" in types
         assert "scope_violation" in types
+
+
+def _audit_with_contract(auditor, invoice, contract, neo4j, kinds=("retention_violation",)):
+    def run(query, **params):
+        if "total_billed" in query:
+            return MagicMock(single=lambda: {"total_billed": 0})
+        return MagicMock(single=lambda: {"c": contract})
+
+    session = MagicMock()
+    session.run.side_effect = run
+    neo4j.driver.session.return_value.__enter__.return_value = session
+    return [a for a in auditor.audit_invoice(invoice, user_id="user-a") if a.type in kinds]
+
+
+def test_invoice_without_a_retention_line_is_not_a_violation(
+    compliance_auditor, sample_invoice, sample_contract, mock_neo4j_client
+):
+    """The owner withholds retention at payment; most invoices never list it."""
+    assert not any("retention" in i.description.lower() for i in sample_invoice.line_items)
+
+    found = _audit_with_contract(
+        compliance_auditor, sample_invoice, sample_contract, mock_neo4j_client,
+        kinds=("retention_violation", "retention_not_stated"),
+    )
+
+    assert [(a.type, a.severity) for a in found] == [("retention_not_stated", "low")]
+
+
+def test_no_retention_note_when_contract_has_no_retention(
+    compliance_auditor, sample_invoice, sample_contract, mock_neo4j_client
+):
+    contract = {**sample_contract, "retention_rate": "0.00"}
+
+    assert _audit_with_contract(
+        compliance_auditor, sample_invoice, contract, mock_neo4j_client,
+        kinds=("retention_violation", "retention_not_stated"),
+    ) == []
+
+
+def test_correct_retention_written_as_a_deduction_passes(
+    compliance_auditor, sample_invoice, sample_contract, mock_neo4j_client
+):
+    sample_invoice.line_items.append(
+        LineItem(description="Less retention 10%", quantity=Decimal("1"),
+                 unit_price=Decimal("-10000"), total=Decimal("-10000"), cost_code="99-RET")
+    )
+
+    assert _audit_with_contract(
+        compliance_auditor, sample_invoice, sample_contract, mock_neo4j_client
+    ) == []
+
+
+def test_retention_line_and_its_reversal_do_not_cancel_out(
+    compliance_auditor, sample_invoice, sample_contract, mock_neo4j_client
+):
+    for total in ("10000", "-10000"):
+        sample_invoice.line_items.append(
+            LineItem(description="Retention", quantity=Decimal("1"),
+                     unit_price=Decimal(total), total=Decimal(total), cost_code="99-RET")
+        )
+
+    assert len(_audit_with_contract(
+        compliance_auditor, sample_invoice, sample_contract, mock_neo4j_client
+    )) == 1

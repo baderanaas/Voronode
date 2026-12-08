@@ -4,39 +4,22 @@ Graph Explorer Page
 Visualize and query the Neo4j knowledge graph.
 """
 
+import requests
 import streamlit as st
 import sys
-import time
 from pathlib import Path
 import networkx as nx
 import plotly.graph_objects as go
-from typing import List, Dict, Any
+from typing import Dict, Any
 
 # Add paths
 frontend_path = Path(__file__).parent.parent
 sys.path.insert(0, str(frontend_path))
 
 from utils.api_client import APIClient
-from utils.formatters import format_currency, format_date
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
-
-_STATS_TTL = 60  # seconds
-
-
-def _load_graph_stats(api: APIClient) -> dict:
-    """Return graph stats from session-state cache, re-fetching when stale."""
-    now = time.monotonic()
-    cached_at = st.session_state.get("_graph_stats_cached_at", 0)
-    cached = st.session_state.get("_graph_stats")
-    if cached is not None and (now - cached_at) < _STATS_TTL:
-        return cached
-    data = api.get_graph_stats()
-    st.session_state["_graph_stats"] = data
-    st.session_state["_graph_stats_cached_at"] = now
-    return data
-
 
 st.title("🔍 Graph Explorer")
 st.markdown("Visualize relationships in the knowledge graph.")
@@ -255,54 +238,28 @@ def visualize_graph(graph_data: Dict[str, Any]):
 
 
 # Tabs for different query modes
-tab1, tab2, tab3 = st.tabs(["📋 Predefined Queries", "✏️ Custom Query", "📊 Statistics"])
+tab1, tab3 = st.tabs(["📋 Predefined Queries", "📊 Statistics"])
 
 with tab1:
     st.markdown("### Common Queries")
 
-    query_options = {
-        "All Invoices with Contracts": """
-            MATCH (i:Invoice)-[r:BILLED_AGAINST]->(c:Contract)
-            RETURN i, r, c
-            LIMIT 50
-        """,
-        "Invoices and Line Items": """
-            MATCH (i:Invoice)-[r:CONTAINS_ITEM]->(li:LineItem)
-            RETURN i, r, li
-            LIMIT 50
-        """,
-        "Full Invoice Relationships": """
-            MATCH path = (i:Invoice)-[r]->(n)
-            RETURN i, r, n
-            LIMIT 100
-        """,
-        "Project with all Invoices": """
-            MATCH (p:Project)<-[r:FOR_PROJECT]-(i:Invoice)
-            RETURN p, r, i
-            LIMIT 50
-        """,
-        "High-Value Invoices (>$50k)": """
-            MATCH (i:Invoice)-[r]->(n)
-            WHERE i.amount > 50000
-            RETURN i, r, n
-            LIMIT 50
-        """,
-        "Contractors and Invoices": """
-            MATCH (c:Contractor)-[r:ISSUED]->(i:Invoice)
-            RETURN c, r, i
-            LIMIT 50
-        """,
-    }
+    try:
+        query_names = api.list_graph_queries()
+    except Exception as e:
+        logger.error("graph_queries_list_failed", error=str(e))
+        query_names = []
+        if not isinstance(
+            e,
+            (requests.ConnectionError, requests.Timeout, requests.HTTPError),
+        ):
+            st.error("Could not load the query list.")
 
-    selected_query = st.selectbox("Select Query", list(query_options.keys()))
+    selected_query = st.selectbox("Select Query", query_names)
 
-    if st.button("🔍 Execute Query", type="primary"):
+    if selected_query and st.button("🔍 Execute Query", type="primary"):
         with st.spinner("Executing query..."):
             try:
-                cypher = query_options[selected_query]
-                st.code(cypher, language="cypher")
-
-                result = api.query_graph(cypher)
+                result = api.query_graph(selected_query)
 
                 # Display results
                 st.markdown("---")
@@ -393,130 +350,11 @@ with tab1:
                 logger.error("graph_query_failed", error=e)
                 st.error(f"Query failed: {e}")
 
-with tab2:
-    st.markdown("### Custom Cypher Query")
-
-    st.info(
-        "Write your own Cypher query to explore the graph. "
-        "Be careful with queries that return large result sets."
-    )
-
-    # Example queries
-    with st.expander("💡 Example Queries"):
-        st.code(
-            """
-// Find all nodes
-MATCH (n) RETURN n LIMIT 25
-
-// Find invoices for a specific project
-MATCH (p:Project {project_id: 'P001'})<-[:FOR_PROJECT]-(i:Invoice)
-RETURN p, i
-
-// Find contractors with multiple projects
-MATCH (c:Contractor)-[:AWARDED_TO]-(con:Contract)-[:FOR_PROJECT]->(p:Project)
-WITH c, count(DISTINCT p) as project_count
-WHERE project_count > 1
-RETURN c.name, project_count
-
-// Find line items over $10k
-MATCH (li:LineItem)-[:LINE_OF]->(i:Invoice)
-WHERE li.amount > 10000
-RETURN li, i
-        """,
-            language="cypher",
-        )
-
-    custom_query = st.text_area(
-        "Cypher Query",
-        height=200,
-        placeholder="MATCH (n) RETURN n LIMIT 25",
-    )
-
-    if st.button("▶️ Run Custom Query", type="primary"):
-        if not custom_query.strip():
-            st.warning("Please enter a query")
-        else:
-            with st.spinner("Executing custom query..."):
-                try:
-                    result = api.query_graph(custom_query)
-
-                    st.success("✅ Query executed successfully")
-
-                    records = result.get("records", [])
-                    st.info(f"Returned {len(records)} records")
-
-                    if records:
-                        # Try to visualize if nodes are returned
-                        nodes = []
-                        edges = []
-                        node_ids = set()
-                        element_to_prop_id = {}
-                        raw_edges = []
-
-                        for record in records:
-                            for key, value in record.items():
-                                if isinstance(value, dict):
-                                    # Check if it's a relationship
-                                    if value.get("_relationship"):
-                                        raw_edges.append({
-                                            "source_element": value.get("start"),
-                                            "target_element": value.get("end"),
-                                            "type": value.get("type"),
-                                            "properties": {}
-                                        })
-                                    # Check if it's a node
-                                    elif "_element_id" in value:
-                                        element_id = value.get("_element_id")
-                                        prop_id = value.get("id")
-                                        if prop_id:
-                                            element_to_prop_id[element_id] = prop_id
-                                            if prop_id not in node_ids:
-                                                clean_props = {
-                                                    k: v for k, v in value.items()
-                                                    if not k.startswith("_")
-                                                }
-                                                nodes.append({
-                                                    "id": prop_id,
-                                                    "label": infer_node_type(clean_props),
-                                                    "properties": clean_props,
-                                                })
-                                                node_ids.add(prop_id)
-
-                        # Resolve relationships
-                        for raw_edge in raw_edges:
-                            source_id = element_to_prop_id.get(raw_edge["source_element"])
-                            target_id = element_to_prop_id.get(raw_edge["target_element"])
-                            if source_id and target_id:
-                                edges.append({
-                                    "source": source_id,
-                                    "target": target_id,
-                                    "type": raw_edge["type"],
-                                    "properties": raw_edge.get("properties", {})
-                                })
-
-                        if nodes:
-                            graph_data = {"nodes": nodes, "edges": edges}
-                            visualize_graph(graph_data)
-                            st.info(f"📊 Visualizing {len(nodes)} nodes and {len(edges)} relationships")
-
-                        # Show raw data
-                        with st.expander("📄 Raw Data", expanded=not nodes):
-                            st.json(records[:50])  # Limit display to 50 records
-
-                        if len(records) > 50:
-                            st.caption(f"Showing first 50 of {len(records)} records")
-                    else:
-                        st.info("Query returned no results")
-
-                except Exception as e:
-                    logger.error("custom_query_failed", error=e)
-                    st.error(f"❌ Query failed: {e}")
-
 with tab3:
     st.markdown("### Graph Statistics")
 
     try:
-        stats = _load_graph_stats(api)
+        stats = api.get_graph_stats()
 
         col1, col2, col3 = st.columns(3)
 
@@ -564,12 +402,12 @@ with st.sidebar:
     st.markdown("### 🔍 Graph Info")
 
     try:
-        stats = _load_graph_stats(api)
+        stats = api.get_graph_stats()
 
         st.metric("Total Nodes", stats.get("total_nodes", 0))
         st.metric("Relationships", stats.get("total_relationships", 0))
 
-    except:
+    except Exception:
         st.info("Stats unavailable")
 
     st.markdown("---")

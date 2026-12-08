@@ -1,5 +1,6 @@
 """High-level workflow execution and management service."""
 
+import threading
 import uuid
 import time
 from pathlib import Path
@@ -13,6 +14,10 @@ from backend.core.config import settings
 logger = get_logger(__name__)
 
 
+class NothingToApprove(ValueError):
+    """Approval was requested for a workflow that has no extracted invoice."""
+
+
 class WorkflowManager:
     """Manages LangGraph workflow execution and state."""
 
@@ -21,7 +26,7 @@ class WorkflowManager:
         self.workflow = compile_workflow_with_checkpoints()
         self.store = WorkflowStore()
 
-    def execute_sync(self, pdf_path: Path, document_type: str = "invoice", user_id: str = "default_user") -> Dict[str, Any]:
+    def execute_sync(self, pdf_path: Path, document_type: str = "invoice", *, user_id: str) -> Dict[str, Any]:
         """
         Execute workflow synchronously (blocking).
 
@@ -32,6 +37,9 @@ class WorkflowManager:
         Returns:
             Final workflow state
         """
+        if not user_id:
+            raise ValueError("user_id is required to run a workflow")
+
         document_id = str(uuid.uuid4())
         start_time = time.time()
 
@@ -46,6 +54,7 @@ class WorkflowManager:
             "document_id": document_id,
             "document_path": str(pdf_path),
             "document_type": document_type,
+            "user_id": user_id,
             "raw_text": None,
             "extracted_data": None,
             "validation_results": [],
@@ -146,7 +155,7 @@ class WorkflowManager:
             return error_state
 
     def resume_workflow(
-        self, document_id: str, human_feedback: Dict[str, Any], user_id: Optional[str] = None
+        self, document_id: str, human_feedback: Dict[str, Any], *, user_id: str
     ) -> Dict[str, Any]:
         """
         Resume paused workflow with human corrections.
@@ -165,30 +174,33 @@ class WorkflowManager:
         )
 
         # Load existing state
+        if not user_id:
+            raise ValueError("user_id is required to resume a workflow")
+
         stored = self.store.get_workflow(document_id)
-
-        if not stored:
-            raise ValueError(f"Workflow not found: {document_id}")
-
-        stored_user_id = stored.get("user_id")
-        if user_id and stored_user_id and stored_user_id != user_id:
-            raise PermissionError(f"Workflow {document_id} does not belong to this user")
+        stored_user_id = stored.get("user_id") if stored else None
+        if not stored or stored_user_id != user_id:
+            raise PermissionError("Workflow not found")
 
         state = stored["state"]
+        state["user_id"] = state.get("user_id") or stored_user_id or user_id
 
         # Check if workflow is actually paused
         if not state.get("paused"):
             raise ValueError(f"Workflow is not paused: {document_id}")
 
         # Apply human feedback
-        state["human_feedback"] = human_feedback
-        state["paused"] = False
+        updates = {"human_feedback": human_feedback, "paused": False}
 
         # Handle approval
+        if human_feedback.get("approved") and not state.get("extracted_data"):
+            raise NothingToApprove(
+                "This invoice was never extracted; send corrections or reject it"
+            )
         if human_feedback.get("approved"):
             # Override anomalies and risk level if approved
-            state["risk_level"] = "low"
-            state["anomalies"] = []
+            updates["risk_level"] = "low"
+            updates["compliance_audit_failed"] = False
 
             logger.debug(
                 "workflow_approved_by_human",
@@ -197,26 +209,28 @@ class WorkflowManager:
         elif human_feedback.get("corrections"):
             # Apply corrections to extracted_data
             corrections = human_feedback["corrections"]
-            if state.get("extracted_data"):
-                state["extracted_data"].update(corrections)
+            updates["extracted_data"] = {**(state.get("extracted_data") or {}), **corrections}
 
             # Reset retry count to allow re-validation
-            state["retry_count"] = 0
+            updates["retry_count"] = 0
 
             logger.debug(
                 "workflow_corrections_applied",
                 document_id=document_id,
                 corrections=corrections,
             )
+        else:
+            updates["status"] = "rejected"
 
         # Resume execution from quarantine checkpoint
         config = {"configurable": {"thread_id": document_id}}
 
         try:
             current_node = None
+            self._record_review(config, state, updates)
 
             # Continue workflow from quarantine
-            for state_update in self.workflow.stream(state, config):
+            for state_update in self.workflow.stream(None, config):
                 if state_update:
                     current_node = list(state_update.keys())[0] if state_update else "unknown"
 
@@ -267,51 +281,71 @@ class WorkflowManager:
 
             return error_state
 
-    def get_workflow_status(self, document_id: str) -> Optional[Dict[str, Any]]:
+    def _record_review(
+        self, config: Dict[str, Any], stored_state: Dict[str, Any], updates: Dict[str, Any]
+    ) -> None:
+        """Write the reviewer's decision as the quarantine node's output.
+
+        The run then continues from quarantine instead of restarting. Only the
+        changed fields are written, so append-only fields such as anomalies are
+        not re-added. A thread with no checkpoint (saved before checkpointing)
+        is seeded with the stored state first.
         """
-        Get current workflow state.
+        snapshot = self.workflow.get_state(config)
+        values = updates
+        if not (snapshot and snapshot.values):
+            values = {**stored_state, **updates}
+        self.workflow.update_state(config, values, as_node="quarantine")
+
+    def get_workflow_status(self, document_id: str, *, user_id: str) -> Optional[Dict[str, Any]]:
+        """
+        Get current workflow state, if user_id owns it.
 
         Args:
             document_id: Document ID
+            user_id: Caller; workflows with no owner or another owner read as missing
 
         Returns:
-            Workflow state or None if not found
+            Workflow state or None if not found or not owned
         """
-        return self.store.get_workflow(document_id)
+        stored = self.store.get_workflow(document_id)
+        if not stored or not user_id or stored.get("user_id") != user_id:
+            return None
+        return stored
 
-    def get_quarantined_workflows(self, user_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    def get_quarantined_workflows(self, *, user_id: str) -> List[Dict[str, Any]]:
         """
         Get all workflows awaiting human review, scoped to the given user.
 
         Args:
-            user_id: When provided, only return workflows owned by this user.
+            user_id: Only workflows owned by this user are returned.
 
         Returns:
             List of quarantined workflow states
         """
         return self.store.get_all_quarantined(user_id=user_id)
 
-    def get_workflows_by_status(self, status: str, user_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    def get_workflows_by_status(self, status: str, *, user_id: str) -> List[Dict[str, Any]]:
         """
         Get all workflows with a specific status, scoped to the given user.
 
         Args:
             status: Workflow status
-            user_id: When provided, only return workflows owned by this user.
+            user_id: Only workflows owned by this user are returned.
 
         Returns:
             List of workflow states
         """
         return self.store.get_all_by_status(status, user_id=user_id)
 
-    def list_workflows(self, status: Optional[str] = None, limit: int = 100, user_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    def list_workflows(self, status: Optional[str] = None, limit: int = 100, *, user_id: str) -> List[Dict[str, Any]]:
         """
-        List all workflows, optionally filtered by status and owner.
+        List user_id's workflows, optionally filtered by status.
 
         Args:
             status: Optional status filter
             limit: Maximum number of workflows to return
-            user_id: When provided, only return workflows owned by this user.
+            user_id: Only workflows owned by this user are returned.
 
         Returns:
             List of workflow states
@@ -326,3 +360,20 @@ class WorkflowManager:
 
         # Apply limit
         return workflows[:limit]
+
+
+_shared_manager: Optional[WorkflowManager] = None
+_shared_manager_lock = threading.Lock()
+
+
+def get_shared_workflow_manager() -> WorkflowManager:
+    """The process-wide WorkflowManager, built on first use.
+
+    The workflows router and WorkflowTool share it, so the graph is compiled
+    and the checkpoint tables are set up once. A failed build is not cached.
+    """
+    global _shared_manager
+    with _shared_manager_lock:
+        if _shared_manager is None:
+            _shared_manager = WorkflowManager()
+        return _shared_manager

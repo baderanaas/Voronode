@@ -13,9 +13,7 @@ Tests:
 import pytest
 import pandas as pd
 from decimal import Decimal
-from pathlib import Path
-from unittest.mock import Mock, patch, MagicMock
-from io import BytesIO
+from unittest.mock import Mock, patch
 
 from backend.ingestion.budget_extractor import BudgetExtractor
 
@@ -476,3 +474,26 @@ class TestExtractFromFile:
         # Both should return same structure
         assert result1["project_id"] == result2["project_id"]
         assert len(result1["budget_lines"]) == len(result2["budget_lines"])
+
+
+def test_excel_without_budget_sheet_falls_back_to_first_sheet(budget_extractor, tmp_path):
+    path = tmp_path / "budget.xlsx"
+    pd.DataFrame({"Cost Code": ["01-100"], "Budget": [5]}).to_excel(
+        path, sheet_name="Other", index=False
+    )
+
+    df = budget_extractor._read_budget_file(path)
+
+    assert list(df["Cost Code"]) == ["01-100"]
+
+
+def test_excel_read_errors_other_than_missing_sheet_are_not_hidden(budget_extractor, tmp_path):
+    path = tmp_path / "budget.xlsx"
+    path.write_bytes(b"x")
+
+    with patch("backend.ingestion.budget_extractor.pd.read_excel",
+               side_effect=PermissionError("locked")) as read:
+        with pytest.raises(PermissionError):
+            budget_extractor._read_budget_file(path)
+
+    assert read.call_count == 1

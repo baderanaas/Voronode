@@ -55,10 +55,6 @@ resource "azurerm_container_app" "backend" {
     value = var.gemini_api_key
   }
   secret {
-    name  = "anthropic-api-key"
-    value = var.anthropic_api_key
-  }
-  secret {
     name  = "tavily-api-key"
     value = var.tavily_api_key
   }
@@ -123,10 +119,6 @@ resource "azurerm_container_app" "backend" {
         secret_name = "gemini-api-key"
       }
       env {
-        name        = "ANTHROPIC_API_KEY"
-        secret_name = "anthropic-api-key"
-      }
-      env {
         name        = "TAVILY_API_KEY"
         secret_name = "tavily-api-key"
       }
@@ -151,10 +143,6 @@ resource "azurerm_container_app" "backend" {
       env {
         name  = "GEMINI_MODEL"
         value = var.gemini_model
-      }
-      env {
-        name  = "ANTHROPIC_MODEL"
-        value = var.anthropic_model
       }
 
       env {

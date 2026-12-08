@@ -26,6 +26,7 @@ def run_query(query: str, description: str):
 
     initial_state = {
         "user_query": query,
+        "user_id": "integration-test-user",
         "conversation_history": [],
         "retry_count": 0,
     }
@@ -78,14 +79,14 @@ def main():
         if "Greeting" in desc or "Out of Scope" in desc:
             expected = "generic_response"
             if route == expected and "AI assistant for financial data analysis" in response:
-                print(f"  [OK] Correct! (hardcoded message)")
+                print("  [OK] Correct! (hardcoded message)")
             else:
                 print(f"  [ERROR] Expected {expected}, got {route}")
 
         elif "Clarification" in desc:
             expected = "clarification"
             if route == expected and "AI assistant for financial data analysis" not in response:
-                print(f"  [OK] Correct! (planner's question)")
+                print("  [OK] Correct! (planner's question)")
             else:
                 print(f"  [ERROR] Expected {expected}, got {route}")
 

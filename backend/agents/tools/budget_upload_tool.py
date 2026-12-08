@@ -17,7 +17,7 @@ class BudgetUploadTool:
     Tool that runs the full budget ingestion pipeline:
     Excel/CSV → extract → validate → Neo4j
 
-    Action format: "process|file_path=<path>"
+    Action format: "process|file_id=<id>"; UploadAgent resolves the id to file_path.
     """
 
     def run(
@@ -25,53 +25,33 @@ class BudgetUploadTool:
         query: str = "",
         action: str = "",
         context: Optional[Dict[str, Any]] = None,
-        user_id: str = "default_user",
+        *,
+        user_id: str,
+        file_path: str,
     ) -> Dict[str, Any]:
         """
         Execute the budget upload pipeline.
 
         Args:
             query: Original user query (for context)
-            action: "process|file_path=<path>"
+            action: "process|file_id=<id>" (informational; the file comes from file_path)
             context: Unused (upload is one-pass)
+            user_id: Owner of the stored document
+            file_path: Server path of a file this request saved, resolved by UploadAgent
 
         Returns:
             Dict with status, budget_id, project_name, total_allocated, summary
         """
         logger.debug("budget_upload_tool_run", action=action[:100])
 
-        parsed = self._parse_action(action)
-        command = parsed["command"]
-        params = parsed["params"]
-
-        if command != "process":
-            return {
-                "status": "failed",
-                "error": f"Unsupported action '{command}'. Use: process|file_path=<path>",
-            }
-
-        file_path = params.get("file_path", "").strip()
         if not file_path:
-            return {
-                "status": "failed",
-                "error": "Missing file_path parameter. Use: process|file_path=<path>",
-            }
+            return {"status": "failed", "error": "No uploaded file supplied"}
 
         return self._process_budget(file_path, user_id)
 
-    def _parse_action(self, action: str) -> Dict[str, Any]:
-        """Parse 'command|key=value|...' into dict."""
-        parts = action.split("|")
-        command = parts[0].strip()
-        params: Dict[str, str] = {}
-        for part in parts[1:]:
-            if "=" in part:
-                key, value = part.split("=", 1)
-                params[key.strip()] = value
-        return {"command": command, "params": params}
 
     def _process_budget(
-        self, file_path: str, user_id: str = "default_user"
+        self, file_path: str, user_id: str
     ) -> Dict[str, Any]:
         """Run the full budget ingestion pipeline."""
         path = Path(file_path)
@@ -141,13 +121,5 @@ class BudgetUploadTool:
             logger.error("budget_upload_tool_failed", file_path=file_path, error=str(e))
             return {
                 "status": "failed",
-                "error": f"Failed to process budget at {file_path}: {e}",
+                "error": f"Could not process the uploaded budget ({type(e).__name__})",
             }
-        finally:
-            # Clean up temp file
-            try:
-                if path.exists():
-                    path.unlink()
-                    logger.debug("budget_upload_tool_temp_deleted", path=file_path)
-            except Exception as cleanup_err:
-                logger.warning("budget_upload_tool_cleanup_failed", error=str(cleanup_err))

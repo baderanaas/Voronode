@@ -10,8 +10,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from neo4j.time import Date as Neo4jDate
 
 from backend.auth.dependencies import get_current_user
+from backend.api.errors import public_error
 from backend.core.cache import TTLCache
-from backend.graph.client import Neo4jClient
+from backend.graph.client import get_shared_neo4j_client
 
 logger = get_logger(__name__)
 
@@ -36,7 +37,7 @@ def _node_get(node, key: str, default=None):
 
 
 @router.get("/dashboard")
-async def get_analytics_dashboard(
+def get_analytics_dashboard(
     current_user: dict = Depends(get_current_user),
 ):
     """
@@ -67,7 +68,7 @@ async def get_analytics_dashboard(
     logger.debug("analytics_dashboard_requested", user_id=user_id)
 
     try:
-        neo4j = Neo4jClient()
+        neo4j = get_shared_neo4j_client()
 
         # ── Contractor Spend ──────────────────────────────────────────────────
         # WHERE must appear before the first WITH that aggregates.
@@ -118,7 +119,7 @@ async def get_analytics_dashboard(
 
     except Exception as e:
         logger.error("analytics_neo4j_failed", error=str(e))
-        raise HTTPException(status_code=500, detail=f"Analytics query failed: {e}")
+        raise HTTPException(status_code=500, detail=public_error("Analytics query failed"))
 
     # ── Compute Invoice Aging Buckets ─────────────────────────────────────────
     today = datetime.now(timezone.utc).date()

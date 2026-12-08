@@ -5,10 +5,10 @@ services:
     image: neo4j:5.18
     container_name: voronode-neo4j
     ports:
-      - "7474:7474"  # HTTP
-      - "7687:7687"  # Bolt
+      - "127.0.0.1:7474:7474"  # HTTP
+      - "127.0.0.1:7687:7687"  # Bolt
     environment:
-      - NEO4J_AUTH=neo4j/voronode123
+      - NEO4J_AUTH=neo4j/${NEO4J_PASSWORD:?set NEO4J_PASSWORD in .env}
       - NEO4J_PLUGINS=["apoc"]
       - NEO4J_apoc_export_file_enabled=true
       - NEO4J_apoc_import_file_enabled=true
@@ -16,7 +16,7 @@ services:
       - neo4j_data:/data
       - neo4j_logs:/logs
     healthcheck:
-      test: ["CMD", "cypher-shell", "-u", "neo4j", "-p", "voronode123", "RETURN 1"]
+      test: ["CMD-SHELL", "cypher-shell -u neo4j -p \"$${NEO4J_AUTH#neo4j/}\" 'RETURN 1'"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -25,12 +25,22 @@ services:
     image: chromadb/chroma:latest
     container_name: voronode-chromadb
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     volumes:
       - chroma_data:/chroma/chroma
     environment:
       - IS_PERSISTENT=TRUE
       - ANONYMIZED_TELEMETRY=FALSE
+
+  floci-az:
+    image: floci/floci-az:0.18.0
+    container_name: voronode-floci-az
+    profiles: ["floci"]
+    ports:
+      - "127.0.0.1:4577:4577"
+    environment:
+      - FLOCI_AZ_TLS_ENABLED=true
+      - FLOCI_AZ_SERVICES_ACR_MOCKED=true
 
 volumes:
   neo4j_data:

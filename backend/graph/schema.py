@@ -1,12 +1,20 @@
-from typing import Dict, List
+from typing import List, Tuple, Union
 from dataclasses import dataclass
 
 
 @dataclass
 class NodeDefinition:
+    """
+    A node label and its schema.
+
+    unique_constraints entries are a property name, or a tuple of names for a
+    composite constraint. Owned labels use (key, "user_id") so two users can hold
+    the same business key (invoice number, contract id, ...) as separate nodes.
+    """
+
     label: str
     properties: List[str]
-    unique_constraints: List[str]
+    unique_constraints: List[Union[str, Tuple[str, ...]]]
     indexes: List[str]
 
 
@@ -34,14 +42,14 @@ NODES: List[NodeDefinition] = [
     ),
     NodeDefinition(
         label="Contract",
-        properties=["id", "value", "retention_rate", "start_date", "end_date", "terms"],
-        unique_constraints=["id"],
+        properties=["id", "contract_id", "user_id", "value", "retention_rate", "start_date", "end_date", "terms"],
+        unique_constraints=[("id", "user_id"), ("contract_id", "user_id")],
         indexes=["start_date"]
     ),
     NodeDefinition(
         label="Invoice",
-        properties=["id", "invoice_number", "date", "amount", "status", "due_date"],
-        unique_constraints=["id", "invoice_number"],
+        properties=["id", "invoice_number", "user_id", "date", "amount", "status", "due_date"],
+        unique_constraints=["id", ("invoice_number", "user_id")],
         indexes=["date", "status"]
     ),
     NodeDefinition(
@@ -52,9 +60,15 @@ NODES: List[NodeDefinition] = [
     ),
     NodeDefinition(
         label="BudgetLine",
-        properties=["id", "cost_code", "description", "allocated", "spent", "remaining"],
-        unique_constraints=["id"],
+        properties=["id", "user_id", "cost_code", "description", "allocated", "spent", "remaining"],
+        unique_constraints=[("id", "user_id")],
         indexes=["cost_code"]
+    ),
+    NodeDefinition(
+        label="Budget",
+        properties=["id", "budget_id", "user_id", "project_id", "total_allocated", "total_spent", "total_remaining"],
+        unique_constraints=[("id", "user_id")],
+        indexes=["project_id"]
     ),
     NodeDefinition(
         label="RiskFactor",
@@ -83,10 +97,17 @@ def generate_schema_cypher() -> str:
 
     # Create constraints (also creates indexes automatically)
     for node in NODES:
-        for constraint_prop in node.unique_constraints:
+        for constraint in node.unique_constraints:
+            props = (constraint,) if isinstance(constraint, str) else constraint
+            name = f"{node.label}_{'_'.join(props)}_unique"
+            target = (
+                f"n.{props[0]}"
+                if len(props) == 1
+                else "(" + ", ".join(f"n.{prop}" for prop in props) + ")"
+            )
             queries.append(
-                f"CREATE CONSTRAINT {node.label}_{constraint_prop}_unique IF NOT EXISTS "
-                f"FOR (n:{node.label}) REQUIRE n.{constraint_prop} IS UNIQUE;"
+                f"CREATE CONSTRAINT {name} IF NOT EXISTS "
+                f"FOR (n:{node.label}) REQUIRE {target} IS UNIQUE;"
             )
 
     # Create additional indexes

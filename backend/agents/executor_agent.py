@@ -6,20 +6,78 @@ Executes tools according to plans from PlannerAgent. Supports two execution mode
 - react: Execute single step at a time with dynamic planning (for complex queries)
 
 Enhanced with:
-- Circuit breaker pattern for failing tools
+- Circuit breaker pattern for failing tools. Breakers are shared by all
+  users, so only OUTAGE_ERRORS (a dependency is down) count as
+  failures; errors caused by one user's input never block a tool for others
 - Timeout handling for long-running tools
 - User-friendly error messages
 - Graceful degradation
 """
 
 from backend.core.logging import get_logger
+import importlib
+import threading
 import time
-from typing import Dict, Any, List, Optional
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
+from typing import Callable, Dict, Any, List, Optional
+from concurrent.futures import ThreadPoolExecutor, wait
 
 from backend.core.circuit_breaker import ToolCircuitBreakerManager, CircuitOpenError
+from backend.core.outages import OUTAGE_ERRORS, ToolTimedOut, is_outage
 
 logger = get_logger(__name__)
+
+
+TOOL_MODULES: Dict[str, str] = {
+    "CypherQueryTool": "cypher_query_tool",
+    "VectorSearchTool": "vector_search_tool",
+    "CalculatorTool": "calculator_tool",
+    "GraphExplorerTool": "graph_explorer_tool",
+    "ComplianceCheckTool": "compliance_check_tool",
+    "DateTimeTool": "datetime_tool",
+    "WebSearchTool": "web_search_tool",
+    "PythonREPLTool": "python_repl_tool",
+    "WorkflowTool": "workflow_tool",
+}
+"""Executor tool name -> module in backend.agents.tools defining a class of that name."""
+
+
+def load_tool_class(tool_name: str) -> type:
+    """Import the class for one of the executor's tools."""
+    module = importlib.import_module(f"backend.agents.tools.{TOOL_MODULES[tool_name]}")
+    return getattr(module, tool_name)
+
+
+def tool_run_kwargs(
+    query: str, action: str, user_id: str, context: Optional[Dict[str, Any]] = None
+) -> Dict[str, Any]:
+    """The keyword arguments the executor passes to every tool's run()."""
+    kwargs: Dict[str, Any] = {"query": query, "action": action, "user_id": user_id}
+    if context:
+        kwargs["context"] = context
+    return kwargs
+
+
+TOOL_FACTORIES: Dict[str, Callable[[], Any]] = {
+    name: (lambda name=name: load_tool_class(name)()) for name in TOOL_MODULES
+}
+
+_shared_executor: Optional["ExecutorAgent"] = None
+_shared_executor_lock = threading.Lock()
+
+
+def get_shared_executor() -> "ExecutorAgent":
+    """The process-wide ExecutorAgent.
+
+    Reusing it keeps tool clients (Neo4j drivers, HTTP clients) and circuit
+    breaker state across requests instead of rebuilding them on every call.
+    Tools hold no per-request state; each call passes user_id explicitly.
+    """
+    global _shared_executor
+    if _shared_executor is None:
+        with _shared_executor_lock:
+            if _shared_executor is None:
+                _shared_executor = ExecutorAgent()
+    return _shared_executor
 
 
 class ExecutorAgent:
@@ -52,79 +110,69 @@ class ExecutorAgent:
         self.circuit_breaker_manager = ToolCircuitBreakerManager(
             failure_threshold=circuit_breaker_threshold,
             timeout=circuit_breaker_timeout,
+            expected_exception=OUTAGE_ERRORS,
+            is_failure=is_outage,
         )
-        self._executor = ThreadPoolExecutor(max_workers=5)
+        self._tools_lock = threading.Lock()
         self._initialize_tools()
 
     def _initialize_tools(self):
+        """Build every tool that can be built now.
+
+        A tool whose construction fails (for example ChromaDB is down) is not
+        cached; _get_tool tries again on the next call that needs it.
         """
-        Initialize all tools.
+        for name in TOOL_FACTORIES:
+            self._get_tool(name)
 
-        Tools are loaded lazily and will be properly implemented in Tasks #14-15.
-        For now, we create placeholders that will be replaced with actual implementations.
+    def _get_tool(self, tool_name: str) -> Optional[Any]:
+        """The cached tool, built on first use; None if unknown or not buildable.
+
+        Building goes through the tool's circuit breaker: a dependency outage
+        during construction counts as a failure, and while the circuit is
+        open the tool is not rebuilt on every request.
         """
-        # Import tools (will be implemented in later tasks)
+        tool = self.tools.get(tool_name)
+        if tool is not None or tool_name not in TOOL_FACTORIES:
+            return tool
+        breaker = self.circuit_breaker_manager.get_breaker(tool_name)
         try:
-            from backend.agents.tools.cypher_query_tool import CypherQueryTool
-            self.tools["CypherQueryTool"] = CypherQueryTool()
-        except ImportError:
-            self.tools["CypherQueryTool"] = self._create_placeholder_tool("CypherQueryTool")
+            built = breaker.call(TOOL_FACTORIES[tool_name])
+        except CircuitOpenError:
+            logger.debug("tool_init_skipped_circuit_open", tool=tool_name)
+            return None
+        except Exception as e:
+            logger.warning("tool_init_failed", tool=tool_name, error=str(e))
+            return None
+        with self._tools_lock:
+            return self.tools.setdefault(tool_name, built)
 
+    def _missing_tool_error(self, tool_name: str) -> str:
+        """Error for a tool that is unknown, or known but could not be built."""
+        if tool_name in TOOL_FACTORIES:
+            return f"Tool {tool_name} is temporarily unavailable"
+        return f"Tool {tool_name} not found"
+
+    def _run_with_deadline(self, run_tool: Callable[[], Any]) -> Any:
+        """run_tool's result, or ToolTimedOut once tool_timeout passes.
+
+        Called through breaker.call in the caller's thread, so an open breaker
+        stops the tool before it starts and the breaker counts the deadline
+        itself. A call abandoned at the deadline that finishes later never
+        reaches the breaker, so it cannot reset the failure count. A
+        TimeoutError the tool raises itself is passed on as it is, uncounted.
+        An abandoned call keeps its thread until the tool returns; the breaker
+        bounds how many pile up, since it refuses calls once it opens.
+        """
+        pool = ThreadPoolExecutor(max_workers=1)
         try:
-            from backend.agents.tools.vector_search_tool import VectorSearchTool
-            self.tools["VectorSearchTool"] = VectorSearchTool()
-        except ImportError:
-            self.tools["VectorSearchTool"] = self._create_placeholder_tool("VectorSearchTool")
-
-        try:
-            from backend.agents.tools.calculator_tool import CalculatorTool
-            self.tools["CalculatorTool"] = CalculatorTool()
-        except ImportError:
-            self.tools["CalculatorTool"] = self._create_placeholder_tool("CalculatorTool")
-
-        try:
-            from backend.agents.tools.graph_explorer_tool import GraphExplorerTool
-            self.tools["GraphExplorerTool"] = GraphExplorerTool()
-        except ImportError:
-            self.tools["GraphExplorerTool"] = self._create_placeholder_tool("GraphExplorerTool")
-
-        try:
-            from backend.agents.tools.compliance_check_tool import ComplianceCheckTool
-            self.tools["ComplianceCheckTool"] = ComplianceCheckTool()
-        except ImportError:
-            self.tools["ComplianceCheckTool"] = self._create_placeholder_tool("ComplianceCheckTool")
-
-        try:
-            from backend.agents.tools.datetime_tool import DateTimeTool
-            self.tools["DateTimeTool"] = DateTimeTool()
-        except ImportError:
-            self.tools["DateTimeTool"] = self._create_placeholder_tool("DateTimeTool")
-
-        try:
-            from backend.agents.tools.web_search_tool import WebSearchTool
-            self.tools["WebSearchTool"] = WebSearchTool()
-        except ImportError:
-            self.tools["WebSearchTool"] = self._create_placeholder_tool("WebSearchTool")
-
-        try:
-            from backend.agents.tools.python_repl_tool import PythonREPLTool
-            self.tools["PythonREPLTool"] = PythonREPLTool()
-        except ImportError:
-            self.tools["PythonREPLTool"] = self._create_placeholder_tool("PythonREPLTool")
-
-    def _create_placeholder_tool(self, tool_name: str):
-        """Create a placeholder tool for tools not yet implemented."""
-        class PlaceholderTool:
-            def __init__(self, name):
-                self.name = name
-
-            def run(self, **kwargs):
-                return {
-                    "error": f"{self.name} not yet implemented",
-                    "status": "placeholder"
-                }
-
-        return PlaceholderTool(tool_name)
+            future = pool.submit(run_tool)
+            done, _ = wait([future], timeout=self.tool_timeout)
+            if not done:
+                raise ToolTimedOut(f"Tool exceeded {self.tool_timeout}s timeout")
+            return future.result()
+        finally:
+            pool.shutdown(wait=False)
 
     def _execute_tool_with_protection(
         self,
@@ -133,7 +181,8 @@ class ExecutorAgent:
         user_query: str,
         action: str,
         context: Optional[Dict[str, Any]] = None,
-        user_id: str = "default_user",
+        *,
+        user_id: str,
     ) -> Dict[str, Any]:
         """
         Execute tool with circuit breaker and timeout protection.
@@ -153,14 +202,10 @@ class ExecutorAgent:
         try:
             # Execute with circuit breaker protection
             def run_tool():
-                kwargs = {"query": user_query, "action": action, "user_id": user_id}
-                if context:
-                    kwargs["context"] = context
-                return tool.run(**kwargs)
+                return tool.run(**tool_run_kwargs(user_query, action, user_id, context))
 
             # Execute with timeout using ThreadPoolExecutor
-            future = self._executor.submit(breaker.call, run_tool)
-            result = future.result(timeout=self.tool_timeout)
+            result = breaker.call(self._run_with_deadline, run_tool)
 
             return {
                 "result": result,
@@ -181,7 +226,7 @@ class ExecutorAgent:
                 "technical_error": str(e),
             }
 
-        except FutureTimeoutError:
+        except ToolTimedOut:
             # Tool exceeded timeout
             logger.error(
                 "tool_timeout",
@@ -253,13 +298,13 @@ class ExecutorAgent:
             )
         elif "not found" in technical_msg.lower() or "no results" in technical_msg.lower():
             return (
-                f"I couldn't find any matching data for your query. "
-                f"Try rephrasing or checking if the data exists in the system."
+                "I couldn't find any matching data for your query. "
+                "Try rephrasing or checking if the data exists in the system."
             )
         elif "connection" in technical_msg.lower():
             return (
-                f"I'm having trouble connecting to the database. "
-                f"Please try again in a moment."
+                "I'm having trouble connecting to the database. "
+                "Please try again in a moment."
             )
         else:
             # Generic error - still make it friendlier
@@ -268,7 +313,7 @@ class ExecutorAgent:
                 f"Please try rephrasing your question or contact support if this persists."
             )
 
-    def execute_one_way(self, plan: Dict[str, Any], user_query: str, user_id: str = "default_user") -> Dict[str, Any]:
+    def execute_one_way(self, plan: Dict[str, Any], user_query: str, *, user_id: str) -> Dict[str, Any]:
         """
         Execute all steps sequentially (one-way mode).
 
@@ -305,12 +350,12 @@ class ExecutorAgent:
             logger.debug("executor_step", step=idx + 1, tool=tool_name)
 
             # Get tool
-            tool = self.tools.get(tool_name)
+            tool = self._get_tool(tool_name)
             if not tool:
                 results.append({
                     "step": idx + 1,
                     "tool": tool_name,
-                    "error": f"Tool {tool_name} not found",
+                    "error": self._missing_tool_error(tool_name),
                     "status": "failed",
                 })
                 continue
@@ -379,7 +424,8 @@ class ExecutorAgent:
         step: Dict[str, Any],
         user_query: str,
         previous_results: List[Dict[str, Any]],
-        user_id: str = "default_user",
+        *,
+        user_id: str,
     ) -> Dict[str, Any]:
         """
         Execute single step in ReAct mode.
@@ -407,12 +453,12 @@ class ExecutorAgent:
         logger.debug("executor_react_step", tool=tool_name, action=action[:50])
 
         # Get tool
-        tool = self.tools.get(tool_name)
+        tool = self._get_tool(tool_name)
         if not tool:
             return {
                 "tool": tool_name,
                 "action": action,
-                "error": f"Tool {tool_name} not found",
+                "error": self._missing_tool_error(tool_name),
                 "status": "failed",
             }
 

@@ -30,6 +30,7 @@ def main():
 
         initial_state = {
             "user_query": query,
+            "user_id": "integration-test-user",
             "conversation_history": [],
             "retry_count": 0,
         }
@@ -39,12 +40,12 @@ def main():
         print("\nExecuting query...")
         final_state = graph.invoke(initial_state, config)
 
-        print(f"\n[SUCCESS] SUCCESS! No serialization error!")
+        print("\n[SUCCESS] SUCCESS! No serialization error!")
         print(f"\n📍 Route: {final_state.get('route')}")
         print(f"💬 Response:\n{final_state.get('final_response', '')[:200]}...")
 
         if final_state.get('display_data'):
-            print(f"\n📊 Data sample:")
+            print("\n📊 Data sample:")
             data = final_state['display_data']
             if 'rows' in data and len(data['rows']) > 0:
                 first_row = data['rows'][0]

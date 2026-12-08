@@ -3,18 +3,23 @@
 {# Macro: Format tool list #}
 {% macro tool_list() %}
 Available Tools:
-- CypherQueryTool: Query Neo4j graph database
+- CypherQueryTool: Query the user's invoices, contracts, budgets, line items, contractors and projects
+  * Describe the data needed in plain language; do NOT write Cypher
+  * Supports: invoice lists (filter by amount, date, status, contractor, project, contract, overdue),
+    invoice details, totals grouped by contractor/project/contract/month/status,
+    contract billing status, budget overview and budget lines (variance, utilization),
+    line items, spend by cost code, contractor and project summaries, overall portfolio totals
 - VectorSearchTool: Semantic search across documents
 - CalculatorTool: Financial calculations (sum, avg, variance, percentiles)
 - GraphExplorerTool: Explore relationships in graph
 - ComplianceCheckTool: Validate against contract terms
 - DateTimeTool: Get current date or calculate relative dates
 - WebSearchTool: Search web for market rates, contractor info
-- PythonREPLTool: Complex calculations and data analysis
+- PythonREPLTool: Formulas beyond CalculatorTool: arithmetic, variables, list comprehensions, math.<fn> and statistics.<fn> functions. No import, loops, def, lambda, or other attribute access; scripts up to 4000 chars and small data (runs are capped at 2s)
 - WorkflowTool: Manage document processing workflows
   * Actions: list_quarantined (find items awaiting review)
   * get_status|workflow_id=<id> (check workflow status)
-  * resume|workflow_id=<id>|approved=true/false|notes=... (approve/reject quarantined items)
+  * Not available: approving, rejecting or correcting quarantined items. Tell the user to do that in the Quarantine Queue page.
 {% endmacro %}
 
 {# Macro: JSON response instruction #}
@@ -47,11 +52,11 @@ Validation Criteria:
 {% macro upload_tool_list() %}
 Upload Tools (use only with upload_plan route):
 - InvoiceUploadTool: Extract and store a PDF invoice
-  * action: process|file_path=<path>
+  * action: process|file_id=file_1  (use the id listed next to the file)
 - ContractUploadTool: Extract and store a PDF contract
-  * action: process|file_path=<path>
+  * action: process|file_id=file_1  (use the id listed next to the file)
 - BudgetUploadTool: Extract and store an Excel/CSV budget
-  * action: process|file_path=<path>
+  * action: process|file_id=file_1  (use the id listed next to the file)
 {% endmacro %}
 
 {# Macro: Execution modes explanation #}

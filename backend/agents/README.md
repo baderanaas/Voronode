@@ -35,14 +35,16 @@ The **Planner** does. When files are present in the request, the planner analyze
   "route": "upload_plan",
   "plan": {
     "steps": [
-      {"tool": "InvoiceUploadTool",  "action": "process|file_path=/tmp/abc.pdf"},
-      {"tool": "ContractUploadTool", "action": "process|file_path=/tmp/xyz.pdf"}
+      {"tool": "InvoiceUploadTool",  "action": "process|file_id=file_1"},
+      {"tool": "ContractUploadTool", "action": "process|file_id=file_2"}
     ]
   }
 }
 ```
 
 The `UploadAgent` is a pure executor — it reads the steps from the plan and runs them in order. It has no classification logic of its own.
+
+The planner only ever sees opaque file ids (`file_1`, `file_2`, …). The chat route keeps the id → temp-path map server-side in `ConversationState["uploaded_files"]`; `UploadAgent` resolves each step's id against that map and refuses raw paths, unknown ids and repeated ids. Tools never delete files — the chat route removes its temp files when the request ends.
 
 ### One-Way vs ReAct Execution
 
@@ -76,7 +78,7 @@ The planner picks one of two execution strategies per query:
 
 | Tool | Description |
 |------|-------------|
-| `cypher_query_tool.py` | Generates and runs Cypher queries against Neo4j (uses Anthropic Claude Haiku 4.5) |
+| `cypher_query_tool.py` | Maps the request to a predefined, user-scoped query in `cypher_templates.py` (the Groq LLM picks the template and parameters; it never writes Cypher) and runs it read-only |
 | `vector_search_tool.py` | Semantic search over ChromaDB invoice/contract/budget collections |
 | `calculator_tool.py` | Safe arithmetic expressions |
 | `graph_explorer_tool.py` | Explore Neo4j schema and relationships |
@@ -96,7 +98,7 @@ prompts/
 │   ├── retry_with_feedback.j2  ← Re-plan after validation failure
 │   └── plan_next_step.j2       ← ReAct: decide next step from current results
 ├── cypher_tool/
-│   └── generate_query.j2       ← Cypher generation prompt
+│   └── select_query.j2         ← Query template + parameter selection prompt
 ├── responder/
 │   ├── format_response.j2      ← Main response formatting
 │   └── format_upload.j2        ← Upload confirmation message

@@ -6,11 +6,11 @@ Validates retention, unit prices, cost codes, and billing caps.
 """
 
 from backend.core.logging import get_logger
+from backend.core.outages import OUTAGE_ERRORS
 from typing import Dict, Any, Optional
-from datetime import datetime
 
 from backend.ingestion.compliance_auditor import ContractComplianceAuditor
-from backend.graph.client import Neo4jClient
+from backend.graph.client import get_shared_neo4j_client
 from backend.services.graph_builder import GraphBuilder
 from backend.core.models import Invoice, LineItem
 
@@ -31,7 +31,7 @@ class ComplianceCheckTool:
 
     def __init__(self):
         """Initialize with Neo4j client, GraphBuilder, and ContractComplianceAuditor."""
-        self.neo4j_client = Neo4jClient()
+        self.neo4j_client = get_shared_neo4j_client()
         self.graph_builder = GraphBuilder()
         self.auditor = ContractComplianceAuditor(self.neo4j_client)
 
@@ -42,7 +42,8 @@ class ComplianceCheckTool:
         context: Optional[Dict[str, Any]] = None,
         invoice_id: Optional[str] = None,
         contract_id: Optional[str] = None,
-        user_id: str = "default_user",
+        *,
+        user_id: str,
     ) -> Dict[str, Any]:
         """
         Check compliance.
@@ -85,6 +86,7 @@ class ComplianceCheckTool:
             WHERE i.user_id = $user_id
             OPTIONAL MATCH (c:Contractor)-[:ISSUED]->(i)
             OPTIONAL MATCH (i)-[:BILLED_AGAINST]->(con:Contract)
+            WHERE con.user_id = $user_id
             OPTIONAL MATCH (i)-[:CONTAINS_ITEM]->(li:LineItem)
             RETURN i,
                    c.contractor_id as contractor_id,
@@ -132,7 +134,7 @@ class ComplianceCheckTool:
             )
 
             # Run compliance audit
-            anomalies = self.auditor.audit_invoice(invoice)
+            anomalies = self.auditor.audit_invoice(invoice, user_id=user_id)
 
             is_compliant = len(anomalies) == 0
 
@@ -165,6 +167,8 @@ class ComplianceCheckTool:
                 "status": "success",
             }
 
+        except OUTAGE_ERRORS:
+            raise
         except Exception as e:
             logger.error("compliance_check_failed", error=str(e), invoice_id=invoice_id)
             return {

@@ -3,7 +3,7 @@
 import json
 import pytest
 from pathlib import Path
-from unittest.mock import Mock, patch, MagicMock
+from unittest.mock import Mock, patch
 
 from backend.ingestion.pipeline.invoice_workflow import (
     create_invoice_workflow_graph,
@@ -78,9 +78,9 @@ def test_create_workflow_graph():
     assert "error_handler" in nodes
 
 
-@patch("backend.ingestion.pipeline.invoice_workflow.psycopg")
+@patch("backend.ingestion.pipeline.invoice_workflow.get_checkpoint_pool")
 @patch("backend.ingestion.pipeline.invoice_workflow.PostgresSaver")
-def test_compile_workflow_with_checkpoints(mock_saver, mock_psycopg):
+def test_compile_workflow_with_checkpoints(mock_saver, mock_pool):
     """Test workflow compilation with checkpointing."""
     from langgraph.checkpoint.memory import MemorySaver
 
@@ -93,7 +93,7 @@ def test_compile_workflow_with_checkpoints(mock_saver, mock_psycopg):
     workflow = compile_workflow_with_checkpoints()
 
     assert workflow is not None
-    mock_saver.assert_called_once()
+    mock_saver.assert_called_once_with(mock_pool.return_value)
     mock_saver_instance.setup.assert_called_once()
 
 
@@ -207,14 +207,14 @@ def test_workflow_state_persistence(mock_get_pool):
     }
 
     store = WorkflowStore(db_path="test_workflow_states.db")
-    store.save_workflow("test-persistence-123", test_state)
+    store.save_workflow("test-persistence-123", test_state, user_id="user-a")
     retrieved = store.get_workflow("test-persistence-123")
 
     assert retrieved is not None
     assert retrieved["document_id"] == "test-persistence-123"
     assert retrieved["status"] == "processing"
 
-    store.delete_workflow("test-persistence-123")
+    store.delete_workflow("test-persistence-123", user_id="user-a")
 
 
 @patch("backend.storage.workflow_store.get_pool")
@@ -245,17 +245,17 @@ def test_quarantine_retrieval(mock_get_pool):
     ]
 
     store = WorkflowStore(db_path="test_workflow_states.db")
-    store.save_workflow("test-quarantine-123", quarantined_state)
-    quarantined = store.get_all_quarantined()
+    store.save_workflow("test-quarantine-123", quarantined_state, user_id="user-a")
+    quarantined = store.get_all_quarantined(user_id="user-a")
 
     assert len(quarantined) > 0
     assert any(w["document_id"] == "test-quarantine-123" for w in quarantined)
 
-    store.delete_workflow("test-quarantine-123")
+    store.delete_workflow("test-quarantine-123", user_id="user-a")
 
 
 @patch("backend.services.workflow_manager.compile_workflow_with_checkpoints")
-@patch("backend.storage.workflow_store.WorkflowStore")
+@patch("backend.services.workflow_manager.WorkflowStore")
 def test_workflow_manager_execute_sync(mock_store, mock_compile):
     """Test WorkflowManager synchronous execution."""
     mock_workflow = Mock()
@@ -271,11 +271,16 @@ def test_workflow_manager_execute_sync(mock_store, mock_compile):
         {"extract_text": {"raw_text": "text"}},
         {"finalize": mock_final_state},
     ]
+    mock_workflow.get_state.return_value = Mock(values=mock_final_state)
     mock_compile.return_value = mock_workflow
-    mock_store.return_value = Mock()
+    store = mock_store.return_value
 
     manager = WorkflowManager()
-    result = manager.execute_sync(Path("/tmp/test.pdf"))
+    result = manager.execute_sync(Path("/tmp/test.pdf"), user_id="user-a")
 
-    assert result is not None
+    assert result["status"] == "completed"
+    assert result["extracted_data"] == {"invoice_number": "INV-001"}
     mock_workflow.stream.assert_called_once()
+    saved_id, saved_state = store.save_workflow.call_args.args
+    assert saved_state["status"] == "completed"
+    assert store.save_workflow.call_args.kwargs == {"user_id": "user-a"}

@@ -98,6 +98,8 @@ def route_by_validation_severity(
     - risk_level == "medium" AND retry_count < max → "correctable" (critic retry)
     - risk_level in ["high", "critical"] → "quarantine" (human review)
     - retry_count >= max_retries → "quarantine" (retries exhausted)
+    - human corrections not low risk → "quarantine": the critic loop
+      re-extracts with the LLM and would overwrite the reviewer's data
 
     Args:
         state: Current workflow state
@@ -120,7 +122,8 @@ def route_by_validation_severity(
         return "clean"
 
     # Medium risk - try correction if retries available
-    if risk_level == "medium" and retry_count < max_retries:
+    human_corrected = bool((state.get("human_feedback") or {}).get("corrections"))
+    if risk_level == "medium" and retry_count < max_retries and not human_corrected:
         logger.debug(
             "routing_validation_correctable",
             document_id=state["document_id"],
@@ -148,6 +151,7 @@ def route_by_compliance_severity(
     Route after compliance_audit_node based on compliance violations.
 
     Logic:
+    - Audit could not run → "quarantine" (never treated as clean)
     - No compliance anomalies → "clean" (proceed to graph insertion)
     - Has critical compliance violations → "quarantine" (human review)
     - Has high severity violations above threshold → "quarantine"
@@ -162,6 +166,14 @@ def route_by_compliance_severity(
     if not settings.enable_compliance_audit:
         # If compliance auditing is disabled, always proceed
         return "clean"
+
+    if state.get("compliance_audit_failed"):
+        logger.warning(
+            "routing_compliance_quarantine_audit_failed",
+            document_id=state["document_id"],
+            route="quarantine",
+        )
+        return "quarantine"
 
     compliance_anomalies = state.get("compliance_anomalies", [])
 
@@ -204,6 +216,32 @@ def route_by_compliance_severity(
         route="clean",
     )
     return "clean"
+
+
+def route_after_review(
+    state: WorkflowState,
+) -> Literal["approved", "corrected", "rejected", "wait"]:
+    """
+    Route out of quarantine once a reviewer has decided.
+
+    The quarantine node clears human_feedback, so on the first pass (and
+    after a corrected invoice is quarantined again) the run stops and waits.
+    WorkflowManager.resume_workflow writes the decision as an update from
+    the quarantine node, which re-evaluates this route:
+
+    - approved → "approved" (insert into the graph, skipping re-audit)
+    - corrections → "corrected" (re-validate the corrected data)
+    - neither → "rejected" (stop without inserting)
+    - no decision yet → "wait" (stop until a reviewer decides)
+    """
+    feedback = state.get("human_feedback")
+    if not feedback:
+        return "wait"
+    if feedback.get("approved"):
+        return "approved"
+    if feedback.get("corrections"):
+        return "corrected"
+    return "rejected"
 
 
 def should_continue_after_graph(

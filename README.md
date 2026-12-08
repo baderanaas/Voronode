@@ -27,7 +27,7 @@ AI-powered autonomous financial risk and compliance system for construction fina
 │  Ingestion  │    │  Multi-Agent System  (LangGraph StateGraph)    │
 │  Pipeline   │    │                                                │
 │  Extract    │    │  PlannerAgent   → Gemini 2.5 Pro              │
-│  Validate   │    │  ExecutorAgent  → 13 tools                    │
+│  Validate   │    │  ExecutorAgent  → 8 tools                     │
 │  Audit      │    │  ValidatorAgent → GPT-4o-mini                 │
 │  Insert     │    │  ResponderAgent → GPT-4o-mini                 │
 └──────┬──────┘    └──────────────────────┬─────────────────────────┘
@@ -44,8 +44,8 @@ AI-powered autonomous financial risk and compliance system for construction fina
 |---|---|---|
 | Planner | Gemini 2.5 Pro | Complex reasoning and routing |
 | Validator / Responder | GPT-4o-mini | Fast, cost-effective formatting |
-| Cypher generation | Claude Haiku 4.5 | Reliable Cypher synthesis |
-| Document extraction | Groq Llama 3.3 70B | High-throughput structured extraction |
+| Query template selection | Groq GPT-OSS 120B | Picks a fixed, user-scoped Cypher template |
+| Document extraction | Groq GPT-OSS 120B | High-throughput structured extraction |
 
 ---
 
@@ -55,7 +55,7 @@ AI-powered autonomous financial risk and compliance system for construction fina
 
 - Python 3.12+
 - Docker & Docker Compose
-- API keys: Groq, OpenAI, Google Gemini, Anthropic
+- API keys: Groq, OpenAI, Google Gemini
 
 ### 1. Clone and configure
 
@@ -75,7 +75,8 @@ uv sync
 ### 3. Start databases
 
 ```bash
-cd docker && docker-compose up -d && cd ..
+# NEO4J_PASSWORD comes from the project .env
+docker compose -f docker/docker-compose.yml --env-file .env up -d
 ```
 
 ### 4. Initialize schemas
@@ -116,20 +117,19 @@ Copy `.env.example` to `.env` and fill in the values below.
 ```bash
 # LLM providers
 GROQ_API_KEY=gsk_xxx
-GROQ_MODEL=llama-3.3-70b-versatile
+GROQ_MODEL=openai/gpt-oss-120b
 OPENAI_API_KEY=sk-xxx
 OPENAI_EMBEDDING_MODEL=text-embedding-3-small
 OPENAI_CHAT_MODEL=gpt-4o-mini
 GEMINI_API_KEY=xxx
 GEMINI_MODEL=gemini-2.5-pro
-ANTHROPIC_API_KEY=sk-ant-xxx
 TAVILY_API_KEY=tvly-xxx       # optional, enables web search
 
 # Databases
-DATABASE_URL=postgresql://postgres:postgres@localhost:5432/voronode
+DATABASE_URL=postgresql://postgres:postgres@localhost:5432/voronode   # required, no default
 NEO4J_URI=bolt://localhost:7687
 NEO4J_USER=neo4j
-NEO4J_PASSWORD=voronode123
+NEO4J_PASSWORD=<choose-a-password>   # required; docker compose uses it too
 CHROMADB_HOST=localhost
 CHROMADB_PORT=8000
 
@@ -142,13 +142,14 @@ ENABLE_COMPLIANCE_AUDIT=true
 COMPLIANCE_PRICE_TOLERANCE_PERCENT=0.05
 COMPLIANCE_RETENTION_TOLERANCE_PERCENT=0.01
 
-# JWT auth
-JWT_SECRET_KEY=change-me-in-production
+# JWT auth (required, 32+ chars): python -c "import secrets; print(secrets.token_urlsafe(48))"
+JWT_SECRET_KEY=<random-48-char-string>
 JWT_ALGORITHM=HS256
 JWT_EXPIRY_MINUTES=1440
 
 # General
 LOG_LEVEL=INFO
+ENV=development   # unset means production: JSON logs and strict credential checks
 ```
 
 ---
@@ -165,7 +166,7 @@ voronode/
 │   │   ├── validator_agent.py     # Result validation & retry feedback
 │   │   ├── responder_agent.py     # Response formatting (text/table/chart)
 │   │   ├── upload_agent.py        # Document processing pipeline
-│   │   ├── tools/                 # 13 executor tools
+│   │   ├── tools/                 # Executor + upload tools
 │   │   └── prompts/               # Jinja2 prompt templates (.j2)
 │   ├── api/
 │   │   ├── main.py                # FastAPI app (CORS, startup)
@@ -261,23 +262,22 @@ Stream response to frontend
 
 ### Executor tools
 
+ExecutorAgent registers 8 tools:
+
 | Tool | Purpose |
 |---|---|
-| `CypherQueryTool` | Generate + execute Neo4j Cypher (Claude Haiku 4.5) |
+| `CypherQueryTool` | Pick + run a read-only, user-scoped Cypher template (Groq) |
 | `VectorSearchTool` | ChromaDB semantic search on indexed documents |
 | `CalculatorTool` | Safe arithmetic evaluation |
-| `DatetimeTool` | Date parsing, difference, formatting |
+| `DateTimeTool` | Date parsing, difference, formatting |
 | `WebSearchTool` | Tavily web search (optional) |
-| `PythonReplTool` | Restricted Python execution |
+| `PythonREPLTool` | Restricted Python execution |
 | `GraphExplorerTool` | Neo4j relationship traversal |
 | `ComplianceCheckTool` | Validate invoice against contract terms |
-| `InvoiceUploadTool` | Handle invoice PDF uploads |
-| `ContractUploadTool` | Handle contract document uploads |
-| `BudgetUploadTool` | Handle budget document uploads |
-| `WorkflowTool` | Manage LangGraph workflow execution |
-| `GraphExplorerTool` | Explore graph topology |
 
-All tools: `.run(action, context, user_id)` · 30s timeout · circuit breaker (3 failures → 60s cooldown)
+UploadAgent uses 3 more: `InvoiceUploadTool`, `ContractUploadTool`, `BudgetUploadTool`.
+
+Executor tools: `.run(query, action, user_id[, context])` · 30s timeout · circuit breaker per tool, shared by all users: 3 consecutive dependency outages → 60s cooldown. Outages are the errors in `backend/core/outages.py`: Neo4j unavailable, ChromaDB or Tavily unreachable, LLM APIs unreachable. Only failures to connect at all count (`is_outage`): read timeouts, provider 5xx responses and connections dropped mid-response do not, because one user's large or crafted request can cause them. Tools let these through and report every other error as a failed result, so a user's bad input never opens the circuit. A dependency that is down while a tool is being built counts too, and so does a call that hits the executor's own 30s timeout, since a hung dependency looks the same from outside.
 
 ---
 
@@ -286,7 +286,7 @@ All tools: `.run(action, context, user_id)` · 30s timeout · circuit breaker (3
 ```
 Upload PDF
     ↓
-InvoiceExtractor  (pdfplumber → pypdf fallback → Groq Llama 3.3 70B)
+InvoiceExtractor  (pdfplumber → pypdf fallback → Groq GPT-OSS 120B)
     ↓
 InvoiceValidator  (required fields · math checks · semantic LLM pass)
     ├── medium risk (< 3 retries)  →  Critic feedback → re-extract
@@ -355,7 +355,8 @@ Status: completed ✅
 
 | Method | Path | Description |
 |---|---|---|
-| POST | `/api/graph/query` | Execute Cypher (user_id isolated) |
+| GET | `/api/graph/queries` | List named graph queries |
+| POST | `/api/graph/query` | Run a named query by `{"name": ...}` (read-only, user_id scoped; raw Cypher not accepted) |
 | GET | `/api/graph/stats` | Node/relationship counts |
 
 ### Other
@@ -382,7 +383,7 @@ uv run pytest backend/tests/integration/ -v
 uv run pytest backend/tests/workflows/  -v
 ```
 
-**Coverage**: 50+ tests across unit, integration, and workflow suites.
+**Tests**: 654 collected — 573 unit, 55 integration, 26 workflow. The integration suite needs live Neo4j, ChromaDB and LLM API keys.
 
 ---
 
@@ -432,7 +433,7 @@ workflow_states (document_id TEXT, user_id TEXT, status TEXT, paused BOOLEAN, ri
 # Verify DATABASE_URL is set correctly in .env
 uv run python -c "import psycopg; psycopg.connect('$DATABASE_URL'); print('OK')"
 
-cd docker && docker-compose restart
+docker compose -f docker/docker-compose.yml --env-file .env restart
 docker logs voronode-neo4j
 docker logs voronode-chromadb
 ```
@@ -469,4 +470,4 @@ uv run python -c "from langgraph.checkpoint.postgres import PostgresSaver; print
 
 ---
 
-**Stack:** FastAPI · LangGraph · Streamlit · Neo4j · ChromaDB · Neon Postgres · Gemini · OpenAI · Anthropic · Groq · Mem0 · python-jose
+**Stack:** FastAPI · LangGraph · Streamlit · Neo4j · ChromaDB · Neon Postgres · Gemini · OpenAI · Groq · Mem0 · python-jose

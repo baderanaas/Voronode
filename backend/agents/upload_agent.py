@@ -9,7 +9,7 @@ No ReAct mode needed — uploads are deterministic, one-pass operations.
 
 from backend.core.logging import get_logger
 import time
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 
 logger = get_logger(__name__)
 
@@ -54,7 +54,9 @@ class UploadAgent:
         self,
         plan: Dict[str, Any],
         user_query: str,
-        user_id: str = "default_user",
+        *,
+        user_id: str,
+        uploaded_files: Dict[str, str],
     ) -> Dict[str, Any]:
         """
         Execute all upload steps from plan sequentially.
@@ -62,6 +64,11 @@ class UploadAgent:
         Args:
             plan: Upload plan from Planner (contains "steps" list)
             user_query: Original user query for context
+            user_id: Authenticated user who owns the uploaded documents
+            uploaded_files: file_id -> server path for files saved by this request.
+                Steps reference files only by id; anything else is refused, and each
+                file is processed at most once. The caller owns these files and must
+                delete them afterwards; neither this agent nor the tools delete them.
 
         Returns:
             Same structure as ExecutorAgent.execute_one_way():
@@ -82,6 +89,7 @@ class UploadAgent:
 
         results: List[Dict[str, Any]] = []
         start_time = time.time()
+        consumed: set = set()
 
         for idx, step in enumerate(steps):
             tool_name = step.get("tool", "")
@@ -100,8 +108,33 @@ class UploadAgent:
                 })
                 continue
 
+            file_path = self._resolve_file(action, uploaded_files)
+            if file_path is not None and file_path in consumed:
+                logger.warning("upload_agent_duplicate_file_ref", step=idx + 1, tool=tool_name)
+                results.append({
+                    "step": idx + 1,
+                    "tool": tool_name,
+                    "action": action,
+                    "error": "This file was already processed by an earlier step",
+                    "status": "failed",
+                })
+                continue
+            if file_path is None:
+                logger.warning("upload_agent_unknown_file_ref", step=idx + 1, tool=tool_name)
+                results.append({
+                    "step": idx + 1,
+                    "tool": tool_name,
+                    "action": action,
+                    "error": "Step does not reference a file uploaded with this request",
+                    "status": "failed",
+                })
+                continue
+
+            consumed.add(file_path)
             try:
-                result = tool.run(query=user_query, action=action, user_id=user_id)
+                result = tool.run(
+                    query=user_query, action=action, user_id=user_id, file_path=file_path
+                )
                 step_status = result.get("status", "success")
                 step_result = {
                     "step": idx + 1,
@@ -166,3 +199,17 @@ class UploadAgent:
                 "tools_used": [step.get("tool") for step in steps],
             },
         }
+
+    @staticmethod
+    def _resolve_file(action: str, uploaded_files: Dict[str, str]) -> Optional[str]:
+        """
+        Map the step's "process|file_id=<id>" reference to a path saved by this request.
+
+        Returns None for unknown ids, raw paths, or any other command.
+        """
+        parts = [p.strip() for p in action.split("|")]
+        if not parts or parts[0] != "process":
+            return None
+        params = dict(p.split("=", 1) for p in parts[1:] if "=" in p)
+        file_id = params.get("file_id", "").strip()
+        return uploaded_files.get(file_id)

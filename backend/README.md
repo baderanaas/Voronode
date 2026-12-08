@@ -133,7 +133,7 @@ backend/
 │   └── mem0_client.py           ← Mem0 semantic memory (user_id scoped)
 │
 ├── services/
-│   ├── llm_client.py            ← Gemini, OpenAI, Anthropic, Groq clients with retry
+│   ├── llm_client.py            ← Gemini, OpenAI, Groq clients with retry
 │   ├── graph_builder.py         ← Neo4j MERGE-based node/relationship creation
 │   └── workflow_manager.py      ← Workflow state persistence + quarantine tracking
 │
@@ -170,7 +170,7 @@ Processes PDF uploads through extraction → validation → compliance → stora
 **Flow**: PDF → extract text → structure with LLM → validate → compliance check → Neo4j + ChromaDB
 
 Key characteristics:
-- **Groq Llama 3.3 70B** for fast invoice structuring from raw text
+- **Groq GPT-OSS 120B** for fast invoice structuring from raw text
 - Critic loop: anomalies trigger LLM-generated feedback and re-extraction (up to 3 retries)
 - Risk-based routing: low → proceed, medium → retry, high/critical → quarantine
 - Postgres checkpointing enables pause/resume for quarantined documents
@@ -203,8 +203,8 @@ This means a single chat message can trigger both pipelines simultaneously if mu
 |------|-------|-----------|
 | Query planning & reasoning | Gemini 2.5 Pro | Best at ambiguous, open-ended planning |
 | Response formatting + validation | OpenAI GPT-4o-mini | Fast and cost-effective |
-| Cypher query generation | Anthropic Claude Haiku 4.5 | Reliable Cypher syntax |
-| Document structuring | Groq Llama 3.3 70B | Fast inference for extraction tasks |
+| Query template selection | Groq GPT-OSS 120B | Picks a fixed, user-scoped Cypher template |
+| Document structuring | Groq GPT-OSS 120B | Fast inference for extraction tasks |
 
 ---
 
@@ -238,7 +238,6 @@ NEO4J_USER=neo4j
 NEO4J_PASSWORD=...
 OPENAI_API_KEY=...
 GEMINI_API_KEY=...
-ANTHROPIC_API_KEY=...
 GROQ_API_KEY=...
 JWT_SECRET_KEY=...
 ```

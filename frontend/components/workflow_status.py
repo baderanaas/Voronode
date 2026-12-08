@@ -13,7 +13,7 @@ from pathlib import Path
 utils_path = Path(__file__).parent.parent / "utils"
 sys.path.insert(0, str(utils_path))
 
-from formatters import get_status_emoji, format_datetime
+from formatters import escape_html, get_status_emoji, format_datetime
 
 
 def render_workflow_status(workflow: Dict[str, Any], show_timeline: bool = True):
@@ -24,7 +24,7 @@ def render_workflow_status(workflow: Dict[str, Any], show_timeline: bool = True)
         workflow: Workflow data dictionary
         show_timeline: Whether to show detailed timeline
     """
-    status = workflow.get("status", "unknown")
+    status = str(workflow.get("status") or "unknown")
     workflow_id = workflow.get("document_id", "N/A")
 
     # Status header
@@ -45,7 +45,7 @@ def render_workflow_status(workflow: Dict[str, Any], show_timeline: bool = True)
         f'<div style="background-color: {color}; color: white; '
         f'padding: 0.5rem 1rem; border-radius: 0.5rem; '
         f'text-align: center; font-weight: bold; margin: 1rem 0;">'
-        f'{status.upper()}</div>',
+        f'{escape_html(status.upper())}</div>',
         unsafe_allow_html=True,
     )
 

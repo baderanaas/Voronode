@@ -9,7 +9,7 @@ PDF Upload
     ↓
 [extract_text]          ← pdfplumber → raw text
     ↓
-[structure_invoice]     ← Groq Llama 3.3 70B → Invoice schema
+[structure_invoice]     ← Groq GPT-OSS 120B → Invoice schema
     ↓
 [should_retry_extraction?]
     ├── complete   ──→ [validate_invoice]
@@ -69,7 +69,7 @@ END
 | Node | Input | Output | Notes |
 |------|-------|--------|-------|
 | `extract_text` | `document_path` | `raw_text` | pdfplumber with pypdf fallback |
-| `structure_invoice` | `raw_text`, `critic_feedback?` | `extracted_data`, `extraction_confidence` | Groq Llama 3.3 70B |
+| `structure_invoice` | `raw_text`, `critic_feedback?` | `extracted_data`, `extraction_confidence` | Groq GPT-OSS 120B |
 | `critic_agent` | `anomalies[]` | `critic_feedback`, `retry_count++` | LLM-generated correction feedback |
 | `validate_invoice` | `extracted_data` | `anomalies[]`, `risk_level` | Pure Python checks |
 | `compliance_audit` | `extracted_data`, `contract_id` | `compliance_anomalies[]`, updated `risk_level` | Neo4j contract lookup |

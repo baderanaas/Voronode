@@ -6,7 +6,7 @@ class WorkflowState(TypedDict):
     """State object passed between agents in LangGraph workflow"""
 
     # User identity
-    user_id: Optional[str]  # defaults to "default_user" until auth is added
+    user_id: Optional[str]
 
     # Document info
     document_id: str
@@ -20,6 +20,8 @@ class WorkflowState(TypedDict):
     # Validation & analysis
     validation_results: Annotated[List[Dict], lambda x, y: x + y]  # Append-only
     anomalies: Annotated[List[Dict], lambda x, y: x + y]  # Append-only
+    compliance_anomalies: Optional[List[Dict]]
+    compliance_audit_failed: bool
 
     # Agent feedback
     critic_feedback: Optional[str]

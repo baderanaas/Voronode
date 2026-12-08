@@ -29,6 +29,7 @@ def run_query(query: str, thread_id: str = "test"):
     # Initial state
     initial_state = {
         "user_query": query,
+        "user_id": "integration-test-user",
         "conversation_history": [],
         "retry_count": 0,
     }
@@ -44,7 +45,7 @@ def run_query(query: str, thread_id: str = "test"):
     if final_state.get('retry_count', 0) > 0:
         print(f"[Retries] Retries: {final_state.get('retry_count')}")
 
-    print(f"\n[Response] Response:")
+    print("\n[Response] Response:")
     print(final_state.get('final_response', 'No response'))
 
     print(f"\n[Display] Display Format: {final_state.get('display_format', 'text')}")

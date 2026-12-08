@@ -3,20 +3,31 @@
 from pathlib import Path
 from typing import Dict, Any
 from datetime import datetime
+
+from langgraph.types import Overwrite
+
 from backend.core.logging import get_logger
 
 from backend.core.state import WorkflowState
 from backend.core.models import Invoice, LineItem
 from backend.core.config import settings
-from backend.ingestion.extractor import InvoiceExtractor
+from backend.ingestion.extractor import InvoiceExtractor, extraction_confidence
 from backend.ingestion.validator import InvoiceValidator
 from backend.ingestion.compliance_auditor import ContractComplianceAuditor
 from backend.services.graph_builder import GraphBuilder
 from backend.services.llm_client import GroqClient
 from backend.vector.client import ChromaDBClient
-from backend.graph.client import Neo4jClient
+from backend.graph.client import get_shared_neo4j_client
 
 logger = get_logger(__name__)
+
+
+def _require_user_id(state) -> str:
+    """Owner of the document being ingested; never fall back to a shared default."""
+    user_id = state.get("user_id")
+    if not user_id:
+        raise ValueError("Workflow state is missing user_id")
+    return user_id
 
 
 def extract_text_node(state: WorkflowState) -> Dict[str, Any]:
@@ -75,7 +86,10 @@ def structure_invoice_node(state: WorkflowState) -> Dict[str, Any]:
         state: Current workflow state with raw_text
 
     Returns:
-        Updated state with extracted_data or retry feedback
+        Updated state with extracted_data or retry feedback. A failed
+        attempt clears extracted_data so the previous attempt's data is
+        not validated again, and clears its anomalies, risk_level and
+        compliance results with it.
     """
     logger.debug(
         "node_structure_invoice_started",
@@ -94,7 +108,7 @@ def structure_invoice_node(state: WorkflowState) -> Dict[str, Any]:
         invoice_data = extractor.structure_invoice(raw_text)
 
         # Calculate confidence based on completeness
-        confidence = _calculate_extraction_confidence(invoice_data)
+        confidence = extraction_confidence(invoice_data)
 
         logger.debug(
             "node_structure_invoice_success",
@@ -124,6 +138,11 @@ def structure_invoice_node(state: WorkflowState) -> Dict[str, Any]:
         )
 
         return {
+            "extracted_data": None,
+            "anomalies": Overwrite([]),
+            "risk_level": "unknown",
+            "compliance_anomalies": [],
+            "compliance_audit_failed": False,
             "error_history": [error],
         }
 
@@ -136,7 +155,10 @@ def validate_invoice_node(state: WorkflowState) -> Dict[str, Any]:
         state: Current workflow state with extracted_data
 
     Returns:
-        Updated state with anomalies and risk_level
+        Updated state with anomalies and risk_level. The anomalies replace
+        earlier ones, so a retry does not keep the last attempt's findings;
+        a crash clears both and the compliance results, leaving risk_level
+        "unknown".
     """
     logger.debug(
         "node_validate_invoice_started",
@@ -164,7 +186,7 @@ def validate_invoice_node(state: WorkflowState) -> Dict[str, Any]:
         )
 
         return {
-            "anomalies": anomaly_dicts,
+            "anomalies": Overwrite(anomaly_dicts),
             "risk_level": risk_level,
             "validation_results": [{
                 "timestamp": datetime.now().isoformat(),
@@ -188,6 +210,10 @@ def validate_invoice_node(state: WorkflowState) -> Dict[str, Any]:
         )
 
         return {
+            "anomalies": Overwrite([]),
+            "risk_level": "unknown",
+            "compliance_anomalies": [],
+            "compliance_audit_failed": False,
             "error_history": [error],
             "status": "failed",
         }
@@ -201,7 +227,9 @@ def critic_agent_node(state: WorkflowState) -> Dict[str, Any]:
         state: Current workflow state with anomalies
 
     Returns:
-        Updated state with critic_feedback and incremented retry_count
+        Updated state with critic_feedback and incremented retry_count.
+        retry_count goes up even when the critic itself fails, so the
+        retry loop always ends in quarantine after max_retries.
     """
     logger.debug(
         "node_critic_agent_started",
@@ -221,7 +249,7 @@ def critic_agent_node(state: WorkflowState) -> Dict[str, Any]:
         prompt = f"""You are a financial document quality control expert. Review the following extraction anomalies and provide SPECIFIC corrections.
 
 EXTRACTED INVOICE DATA:
-{state.get("extracted_data", {})}
+{state.get("extracted_data") or "(extraction failed: no data)"}
 
 ANOMALIES DETECTED:
 {anomalies_text}
@@ -271,6 +299,7 @@ Return ONLY the correction instructions, be concise and actionable.
         )
 
         return {
+            "retry_count": state.get("retry_count", 0) + 1,
             "error_history": [error],
         }
 
@@ -301,16 +330,18 @@ def compliance_audit_node(state: WorkflowState) -> Dict[str, Any]:
         logger.debug("Compliance audit disabled, skipping")
         return {"compliance_anomalies": []}
 
+    user_id = _require_user_id(state)
+
     try:
         # Convert extracted_data to Invoice model
         invoice = _dict_to_invoice(state["extracted_data"])
 
         # Initialize compliance auditor
-        neo4j_client = Neo4jClient()
+        neo4j_client = get_shared_neo4j_client()
         auditor = ContractComplianceAuditor(neo4j_client)
 
         # Run audit
-        compliance_anomalies = auditor.audit_invoice(invoice)
+        compliance_anomalies = auditor.audit_invoice(invoice, user_id=user_id)
 
         # Convert to dicts
         anomaly_dicts = [
@@ -350,7 +381,8 @@ def compliance_audit_node(state: WorkflowState) -> Dict[str, Any]:
 
         return {
             "compliance_anomalies": anomaly_dicts,
-            "anomalies": all_anomalies,
+            "compliance_audit_failed": False,
+            "anomalies": anomaly_dicts,
             "risk_level": risk_level,
             "status": "processing",
         }
@@ -371,6 +403,8 @@ def compliance_audit_node(state: WorkflowState) -> Dict[str, Any]:
         return {
             "error_history": [error],
             "compliance_anomalies": [],
+            "compliance_audit_failed": True,
+            "risk_level": "critical",
         }
 
 
@@ -396,7 +430,9 @@ def quarantine_node(state: WorkflowState) -> Dict[str, Any]:
     risk_level = state.get("risk_level", "unknown")
     compliance_anomalies = state.get("compliance_anomalies", [])
 
-    if retry_count >= max_retries:
+    if state.get("compliance_audit_failed"):
+        pause_reason = "Compliance audit failed; invoice not checked against its contract"
+    elif retry_count >= max_retries:
         pause_reason = f"Max retries ({max_retries}) exceeded"
     elif risk_level in ["high", "critical"]:
         if compliance_anomalies:
@@ -417,6 +453,7 @@ def quarantine_node(state: WorkflowState) -> Dict[str, Any]:
         "pause_reason": pause_reason,
         "quarantine_reason": pause_reason,
         "status": "quarantined",
+        "human_feedback": None,
     }
 
 
@@ -441,7 +478,7 @@ def insert_graph_node(state: WorkflowState) -> Dict[str, Any]:
 
         graph_builder = GraphBuilder()
         invoice_id = graph_builder.insert_invoice(
-            invoice, user_id=state.get("user_id") or "default_user"
+            invoice, user_id=_require_user_id(state)
         )
 
         logger.debug(
@@ -511,7 +548,7 @@ def embed_vector_node(state: WorkflowState) -> Dict[str, Any]:
 
         chroma_client.add_document(
             collection_name="invoices",
-            doc_id=state.get("neo4j_id", state["document_id"]),
+            doc_id=state.get("neo4j_id") or state["document_id"],
             text=invoice_text,
             metadata={
                 "invoice_number": invoice_data.get("invoice_number"),
@@ -519,6 +556,7 @@ def embed_vector_node(state: WorkflowState) -> Dict[str, Any]:
                 "amount": float(invoice_data.get("total_amount", 0)),
                 "contractor_name": invoice_data.get("contractor_name", "Unknown"),
             },
+            user_id=_require_user_id(state),
         )
 
         logger.debug(
@@ -556,7 +594,7 @@ def finalize_node(state: WorkflowState) -> Dict[str, Any]:
 
     final_report = {
         "document_id": state["document_id"],
-        "invoice_number": state.get("extracted_data", {}).get("invoice_number"),
+        "invoice_number": (state.get("extracted_data") or {}).get("invoice_number"),
         "neo4j_id": state.get("neo4j_id"),
         "extraction_confidence": state.get("extraction_confidence"),
         "risk_level": state.get("risk_level"),
@@ -616,25 +654,6 @@ def error_handler_node(state: WorkflowState) -> Dict[str, Any]:
 
 # Helper functions
 
-def _calculate_extraction_confidence(invoice_data: Dict[str, Any]) -> float:
-    """Calculate confidence score based on data completeness."""
-    required_fields = ["invoice_number", "date", "contractor_name", "total_amount", "line_items"]
-
-    present_count = sum(1 for field in required_fields if invoice_data.get(field))
-    confidence = present_count / len(required_fields)
-
-    # Boost confidence if line items have cost codes
-    if invoice_data.get("line_items"):
-        items_with_codes = sum(
-            1 for item in invoice_data["line_items"]
-            if item.get("cost_code") and item["cost_code"] != "99-999"
-        )
-        code_ratio = items_with_codes / len(invoice_data["line_items"])
-        confidence = (confidence + code_ratio) / 2
-
-    return round(confidence, 2)
-
-
 def _calculate_risk_level(anomalies) -> str:
     """Calculate risk level based on anomaly severities."""
     if not anomalies:
@@ -674,7 +693,7 @@ def _dict_to_invoice(invoice_data: Dict[str, Any]) -> Invoice:
         amount=invoice_data["total_amount"],
         line_items=line_items,
         extracted_at=datetime.now(),
-        extraction_confidence=invoice_data.get("extraction_confidence", 0.9),
+        extraction_confidence=extraction_confidence(invoice_data),
     )
 
     return invoice

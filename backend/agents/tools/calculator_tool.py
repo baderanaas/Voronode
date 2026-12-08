@@ -7,7 +7,6 @@ Domain tool for common financial operations on invoices, contracts, and budgets.
 from backend.core.logging import get_logger
 import statistics
 from typing import Dict, Any, Optional, List
-from decimal import Decimal
 
 logger = get_logger(__name__)
 
@@ -30,6 +29,8 @@ class CalculatorTool:
         action: str = "",
         context: Optional[Dict[str, Any]] = None,
         data: Optional[List[Dict[str, Any]]] = None,
+        *,
+        user_id: str,
     ) -> Dict[str, Any]:
         """
         Perform financial calculations.
@@ -38,6 +39,8 @@ class CalculatorTool:
             query: User's original query
             action: Calculation to perform (e.g., "Calculate total", "Find average")
             context: Previous results with data to calculate on
+            user_id: Caller; accepted like every executor tool. This tool reads no
+                user data, so results do not depend on it.
             data: Direct data to calculate on
 
         Returns:

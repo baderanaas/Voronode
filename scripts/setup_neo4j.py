@@ -1,4 +1,4 @@
-"""Initialize Neo4j graph schema"""
+"""Initialize Neo4j graph schema by applying every migration in order."""
 
 import sys
 from pathlib import Path
@@ -7,10 +7,19 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from backend.graph.client import Neo4jClient
-from backend.core.config import settings
-import structlog
+from voronode_logging import get_logger
 
-logger = structlog.get_logger()
+logger = get_logger(__name__)
+
+MIGRATIONS_DIR = Path(__file__).parent.parent / "backend/graph/migrations"
+
+
+def migration_files() -> list[Path]:
+    """Migrations in numeric order (v2 before v10); each is idempotent, so all are replayed."""
+    return sorted(
+        MIGRATIONS_DIR.glob("v*.cypher"),
+        key=lambda path: int(path.stem[1:].split("_", 1)[0]),
+    )
 
 
 def main():
@@ -26,10 +35,9 @@ def main():
     logger.info("neo4j_connected")
 
     # Run migration
-    migration_path = (
-        Path(__file__).parent.parent / "backend/graph/migrations/v1_initial.cypher"
-    )
-    client.run_migration(str(migration_path))
+    for migration_path in migration_files():
+        logger.info("applying_migration", migration=migration_path.name)
+        client.run_migration(str(migration_path))
 
     logger.info("schema_created_successfully")
 

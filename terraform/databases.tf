@@ -36,20 +36,26 @@ resource "azurerm_container_group" "neo4j" {
       NEO4J_server_memory_pagecache_size = "512m"
     }
 
-    volume {
-      name                 = "neo4j-data"
-      mount_path           = "/data"
-      storage_account_name = azurerm_storage_account.main.name
-      storage_account_key  = azurerm_storage_account.main.primary_access_key
-      share_name           = azurerm_storage_share.neo4j_data.name
+    dynamic "volume" {
+      for_each = local.floci ? [] : [1]
+      content {
+        name                 = "neo4j-data"
+        mount_path           = "/data"
+        storage_account_name = azurerm_storage_account.main.name
+        storage_account_key  = azurerm_storage_account.main.primary_access_key
+        share_name           = azurerm_storage_share.neo4j_data[0].name
+      }
     }
 
-    volume {
-      name                 = "neo4j-logs"
-      mount_path           = "/logs"
-      storage_account_name = azurerm_storage_account.main.name
-      storage_account_key  = azurerm_storage_account.main.primary_access_key
-      share_name           = azurerm_storage_share.neo4j_logs.name
+    dynamic "volume" {
+      for_each = local.floci ? [] : [1]
+      content {
+        name                 = "neo4j-logs"
+        mount_path           = "/logs"
+        storage_account_name = azurerm_storage_account.main.name
+        storage_account_key  = azurerm_storage_account.main.primary_access_key
+        share_name           = azurerm_storage_share.neo4j_logs[0].name
+      }
     }
   }
 
@@ -89,12 +95,15 @@ resource "azurerm_container_group" "chromadb" {
       ANONYMIZED_TELEMETRY = "FALSE"
     }
 
-    volume {
-      name                 = "chroma-data"
-      mount_path           = "/chroma/chroma"
-      storage_account_name = azurerm_storage_account.main.name
-      storage_account_key  = azurerm_storage_account.main.primary_access_key
-      share_name           = azurerm_storage_share.chroma_data.name
+    dynamic "volume" {
+      for_each = local.floci ? [] : [1]
+      content {
+        name                 = "chroma-data"
+        mount_path           = "/chroma/chroma"
+        storage_account_name = azurerm_storage_account.main.name
+        storage_account_key  = azurerm_storage_account.main.primary_access_key
+        share_name           = azurerm_storage_share.chroma_data[0].name
+      }
     }
   }
 

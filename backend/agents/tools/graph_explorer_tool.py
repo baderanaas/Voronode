@@ -6,11 +6,28 @@ Domain tool for traversing and discovering relationships between entities
 """
 
 from backend.core.logging import get_logger
+from backend.core.outages import OUTAGE_ERRORS
 from typing import Dict, Any, Optional
 
-from backend.graph.client import Neo4jClient
+from backend.graph.client import get_shared_neo4j_client
 
 logger = get_logger(__name__)
+
+SHARED_LABELS = frozenset({"Contractor", "Project"})
+"""Nodes every user sees; they carry no user_id."""
+
+OWNED_LABELS = frozenset({"Invoice", "Contract", "Budget", "BudgetLine", "LineItem"})
+"""Nodes visible only to their owner. LineItem has no user_id of its own and
+belongs to whoever owns the Invoice that contains it."""
+
+
+def _visible_to_owner(var: str) -> str:
+    """Cypher condition: node `var` is shared or owned by $user_id."""
+    return (
+        f"({var}:Contractor OR {var}:Project OR {var}.user_id = $user_id"
+        f" OR ({var}:LineItem AND EXISTS {{"
+        f" MATCH (:Invoice {{user_id: $user_id}})-[:CONTAINS_ITEM]->({var}) }}))"
+    )
 
 
 class GraphExplorerTool:
@@ -26,7 +43,7 @@ class GraphExplorerTool:
 
     def __init__(self):
         """Initialize with Neo4j client."""
-        self.neo4j_client = Neo4jClient()
+        self.neo4j_client = get_shared_neo4j_client()
 
     def run(
         self,
@@ -35,7 +52,8 @@ class GraphExplorerTool:
         context: Optional[Dict[str, Any]] = None,
         entity_id: Optional[str] = None,
         entity_type: Optional[str] = None,
-        user_id: str = "default_user",
+        *,
+        user_id: str,
     ) -> Dict[str, Any]:
         """
         Explore graph relationships.
@@ -46,6 +64,7 @@ class GraphExplorerTool:
             context: Previous results
             entity_id: Specific entity ID to explore from
             entity_type: Type of entity (Invoice, Contractor, Project, etc.)
+            user_id: Owner; only their nodes and shared nodes are returned
 
         Returns:
             {
@@ -55,6 +74,9 @@ class GraphExplorerTool:
                 "status": "success" | "failed"
             }
         """
+        if not user_id or not user_id.strip():
+            raise ValueError("GraphExplorerTool.run requires a user_id")
+
         logger.debug("graph_explorer_executing", action=action[:100])
 
         # Determine exploration type from action
@@ -80,6 +102,8 @@ class GraphExplorerTool:
                 # Generic relationship exploration
                 return self._explore_generic(action, entity_id, entity_type, user_id)
 
+        except OUTAGE_ERRORS:
+            raise
         except Exception as e:
             logger.error("graph_explorer_failed", error=str(e), action=action)
             return {
@@ -100,14 +124,14 @@ class GraphExplorerTool:
             }
 
         cypher = """
-        MATCH (c:Contractor)-[:SUBMITTED]->(i:Invoice)
+        MATCH (c:Contractor)-[:ISSUED]->(i:Invoice)
         WHERE (c.id = $contractor_id OR c.name CONTAINS $contractor_id)
           AND i.user_id = $user_id
         RETURN i, c
         LIMIT 100
         """
 
-        results = self.neo4j_client.run_query(cypher, {"contractor_id": contractor_id, "user_id": user_id})
+        results = self.neo4j_client.run_read_query(cypher, {"contractor_id": contractor_id, "user_id": user_id})
 
         return {
             "exploration": "contractor invoices",
@@ -130,12 +154,12 @@ class GraphExplorerTool:
         cypher = """
         MATCH (i:Invoice)-[:BILLED_AGAINST]->(ct:Contract)-[:FOR_PROJECT]->(p:Project)
         WHERE (p.id = $project_id OR p.name CONTAINS $project_id)
-          AND i.user_id = $user_id
+          AND i.user_id = $user_id AND ct.user_id = $user_id
         RETURN i, p
         LIMIT 100
         """
 
-        results = self.neo4j_client.run_query(cypher, {"project_id": project_id, "user_id": user_id})
+        results = self.neo4j_client.run_read_query(cypher, {"project_id": project_id, "user_id": user_id})
 
         return {
             "exploration": "project invoices",
@@ -160,7 +184,7 @@ class GraphExplorerTool:
         LIMIT 100
         """
 
-        results = self.neo4j_client.run_query(cypher, {"project_id": project_id, "user_id": user_id})
+        results = self.neo4j_client.run_read_query(cypher, {"project_id": project_id, "user_id": user_id})
 
         return {
             "exploration": "project contracts",
@@ -185,7 +209,7 @@ class GraphExplorerTool:
         LIMIT 100
         """
 
-        results = self.neo4j_client.run_query(cypher, {"contractor_id": contractor_id, "user_id": user_id})
+        results = self.neo4j_client.run_read_query(cypher, {"contractor_id": contractor_id, "user_id": user_id})
 
         return {
             "exploration": "contractor contracts",
@@ -205,12 +229,12 @@ class GraphExplorerTool:
         cypher = """
         MATCH (p:Project)-[:HAS_BUDGET]->(b:Budget)-[:HAS_LINE]->(bl:BudgetLine)
         WHERE (p.id = $project_id OR p.name CONTAINS $project_id)
-          AND b.user_id = $user_id
+          AND b.user_id = $user_id AND bl.user_id = $user_id
         RETURN b, bl, p
         LIMIT 100
         """
 
-        results = self.neo4j_client.run_query(cypher, {"project_id": project_id, "user_id": user_id})
+        results = self.neo4j_client.run_read_query(cypher, {"project_id": project_id, "user_id": user_id})
 
         return {
             "exploration": "project budget",
@@ -225,24 +249,33 @@ class GraphExplorerTool:
         action: str,
         entity_id: Optional[str],
         entity_type: Optional[str],
-        user_id: str = "default_user",
+        user_id: str,
     ) -> Dict[str, Any]:
-        """Generic relationship exploration."""
+        """Generic relationship exploration.
+
+        entity_type must be a known label: it is part of the query text, not
+        a parameter. The start node and every related node must be shared
+        (Contractor, Project) or owned by user_id, so a shared contractor
+        never exposes other users' invoices or contracts.
+        """
         if not entity_id or not entity_type:
             return {
                 "error": "Generic exploration requires entity_id and entity_type",
                 "status": "failed",
             }
+        if entity_type not in SHARED_LABELS | OWNED_LABELS:
+            return {"error": f"Unknown entity type: {entity_type}", "status": "failed"}
 
         cypher = f"""
         MATCH (n:{entity_type})
-        WHERE n.id = $entity_id AND ($user_id IS NULL OR n.user_id IS NULL OR n.user_id = $user_id)
+        WHERE n.id = $entity_id AND {_visible_to_owner("n")}
         OPTIONAL MATCH (n)-[r]-(related)
+        WHERE {_visible_to_owner("related")}
         RETURN n, type(r) as relationship_type, related
         LIMIT 50
         """
 
-        results = self.neo4j_client.run_query(cypher, {"entity_id": entity_id, "user_id": user_id})
+        results = self.neo4j_client.run_read_query(cypher, {"entity_id": entity_id, "user_id": user_id})
 
         return {
             "exploration": "generic relationships",

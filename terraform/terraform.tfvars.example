@@ -9,7 +9,6 @@ acr_sku             = "Basic"
 groq_api_key      = "gsk_..."
 openai_api_key    = "sk-..."
 gemini_api_key    = "AIza..."
-anthropic_api_key = "sk-ant-..."
 tavily_api_key    = ""
 jwt_secret_key    = "change-me-use-a-long-random-string"
 
@@ -18,11 +17,10 @@ neon_database_url = "postgresql://user:password@ep-xxx.us-east-2.aws.neon.tech/v
 neo4j_password = "change-me"
 
 # LLM models (defaults match config.py — only set to override)
-groq_model             = "llama-3.3-70b-versatile"
+groq_model             = "openai/gpt-oss-120b"
 openai_chat_model      = "gpt-4o-mini"
 openai_embedding_model = "text-embedding-3-small"
 gemini_model           = "gemini-2.5-pro"
-anthropic_model        = "claude-haiku-4-5-20251001"
 
 # Fill these in after Step 2 (terraform output acr_login_server → docker push → update here)
 backend_image  = ""

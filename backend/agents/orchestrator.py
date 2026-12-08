@@ -6,18 +6,25 @@ with conditional routing for hybrid execution (one_way vs react modes).
 """
 
 from backend.core.logging import get_logger
-from typing import Dict, Any
 from langgraph.graph import StateGraph, END
 from langgraph.checkpoint.memory import MemorySaver
 
 from backend.agents.state import ConversationState
 from backend.agents.planner_agent import PlannerAgent
-from backend.agents.executor_agent import ExecutorAgent
+from backend.agents.executor_agent import get_shared_executor
 from backend.agents.upload_agent import UploadAgent
 from backend.agents.validator_agent import ValidatorAgent
 from backend.agents.responder_agent import ResponderAgent
 
 logger = get_logger(__name__)
+
+
+def _require_user_id(state: ConversationState) -> str:
+    """Return the authenticated user_id from state; never fall back to a shared default."""
+    user_id = state.get("user_id")
+    if not user_id:
+        raise ValueError("ConversationState is missing user_id")
+    return user_id
 
 
 # ===== Agent Node Implementations =====
@@ -101,13 +108,13 @@ def executor_node(state: ConversationState) -> ConversationState:
     - One-way execution (all steps at once)
     - ReAct step execution (single step)
     """
-    executor = ExecutorAgent()
+    executor = get_shared_executor()
 
     execution_mode = state.get("execution_mode", "one_way")
 
     logger.debug("executor_node_executing", mode=execution_mode)
 
-    user_id = state.get("user_id", "default_user")
+    user_id = _require_user_id(state)
 
     if execution_mode == "one_way":
         # Execute all steps at once
@@ -190,7 +197,8 @@ def upload_agent_node(state: ConversationState) -> ConversationState:
     results = upload_agent.execute(
         plan=plan,
         user_query=state["user_query"],
-        user_id=state.get("user_id", "default_user"),
+        user_id=_require_user_id(state),
+        uploaded_files=state.get("uploaded_files") or {},
     )
 
     state["execution_results"] = results

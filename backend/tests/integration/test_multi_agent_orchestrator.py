@@ -16,11 +16,10 @@ project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..
 sys.path.insert(0, project_root)
 
 import pytest
-from unittest.mock import Mock, patch, MagicMock
-from typing import Dict, Any
+from unittest.mock import Mock, patch
 
+from backend.agents import executor_agent
 from backend.agents.orchestrator import create_multi_agent_graph
-from backend.agents.state import ConversationState
 
 
 # Helper function to invoke graph with required config
@@ -56,7 +55,8 @@ def mock_openai_client():
 @pytest.fixture
 def mock_tools():
     """Mock all tools to avoid external service dependencies."""
-    with patch("backend.agents.tools.cypher_query_tool.CypherQueryTool") as mock_cypher, \
+    with patch.object(executor_agent, "_shared_executor", None), \
+         patch("backend.agents.tools.cypher_query_tool.CypherQueryTool") as mock_cypher, \
          patch("backend.agents.tools.calculator_tool.CalculatorTool") as mock_calc, \
          patch("backend.agents.tools.datetime_tool.DateTimeTool") as mock_datetime, \
          patch("backend.agents.tools.vector_search_tool.VectorSearchTool") as mock_vector, \
@@ -104,6 +104,7 @@ class TestGenericResponseWorkflow:
 
         initial_state = {
             "user_query": "Hello!",
+            "user_id": "test-user",
             "conversation_history": [],
             "retry_count": 0,
         }
@@ -188,6 +189,7 @@ class TestOneWayExecutionWorkflow:
 
         initial_state = {
             "user_query": "Show me invoices over $50k",
+            "user_id": "test-user",
             "conversation_history": [],
             "retry_count": 0,
         }
@@ -301,6 +303,7 @@ class TestReactExecutionWorkflow:
 
         initial_state = {
             "user_query": "Which contractor has highest variance on most expensive project?",
+            "user_id": "test-user",
             "conversation_history": [],
             "retry_count": 0,
             "react_max_steps": 5,
@@ -411,6 +414,7 @@ class TestValidationRetryWorkflow:
 
         initial_state = {
             "user_query": "Show me invoices",
+            "user_id": "test-user",
             "conversation_history": [],
             "retry_count": 0,
         }
@@ -465,6 +469,7 @@ class TestValidationRetryWorkflow:
 
         initial_state = {
             "user_query": "Find data",
+            "user_id": "test-user",
             "conversation_history": [],
             "retry_count": 0,
         }
@@ -496,6 +501,7 @@ class TestClarificationWorkflow:
 
         initial_state = {
             "user_query": "Show me the invoice",
+            "user_id": "test-user",
             "conversation_history": [],
             "retry_count": 0,
         }
@@ -527,6 +533,7 @@ class TestConversationHistory:
 
         initial_state = {
             "user_query": "What about Project Alpha?",
+            "user_id": "test-user",
             "conversation_history": [
                 {"role": "user", "content": "What projects do we have?"},
                 {"role": "assistant", "content": "We have Project Alpha and Project Beta."},
@@ -739,8 +746,8 @@ class TestUserIdPropagation:
         call_kw = mock_tools["datetime"].run.call_args.kwargs
         assert call_kw.get("user_id") == "isolated-user-xyz"
 
-    def test_default_user_id_when_absent(self, mock_openai_client, mock_tools):
-        """Test that 'default_user' is used when user_id is not in state."""
+    def test_state_without_user_id_is_refused(self, mock_openai_client, mock_tools):
+        """A state without user_id is refused; there is no default owner."""
         mock_openai_client["planner"].extract_json.return_value = {
             "route": "execution_plan",
             "execution_mode": "one_way",
@@ -778,10 +785,10 @@ class TestUserIdPropagation:
             "retry_count": 0,
         }
 
-        invoke_graph(graph, initial_state)
+        with pytest.raises(ValueError, match="user_id"):
+            invoke_graph(graph, initial_state)
 
-        call_kw = mock_tools["datetime"].run.call_args.kwargs
-        assert call_kw.get("user_id") == "default_user"
+        mock_tools["datetime"].run.assert_not_called()
 
 
 class TestToolFailureHandling:
@@ -828,6 +835,7 @@ class TestToolFailureHandling:
         graph = create_multi_agent_graph()
         initial_state = {
             "user_query": "Show me all invoices",
+            "user_id": "test-user",
             "conversation_history": [],
             "retry_count": 0,
         }
@@ -889,6 +897,7 @@ class TestToolFailureHandling:
         graph = create_multi_agent_graph()
         initial_state = {
             "user_query": "Show me invoices and their total",
+            "user_id": "test-user",
             "conversation_history": [],
             "retry_count": 0,
         }
@@ -991,6 +1000,7 @@ class TestLongTermMemories:
         graph = create_multi_agent_graph()
         initial_state = {
             "user_query": "What are my outstanding invoices?",
+            "user_id": "test-user",
             "conversation_history": [],
             "retry_count": 0,
             "long_term_memories": "User currency preference is USD. Last project queried: PRJ-042.",
@@ -1018,6 +1028,7 @@ class TestLongTermMemories:
         # No long_term_memories key in state
         initial_state = {
             "user_query": "Hello",
+            "user_id": "test-user",
             "conversation_history": [],
             "retry_count": 0,
         }
@@ -1056,6 +1067,7 @@ class TestUnknownTool:
         graph = create_multi_agent_graph()
         initial_state = {
             "user_query": "Do something impossible",
+            "user_id": "test-user",
             "conversation_history": [],
             "retry_count": 0,
         }

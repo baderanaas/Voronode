@@ -1,8 +1,8 @@
 """Contract extraction agent - converts PDF to structured Contract model via Groq/Llama3."""
 
-import json
+import hashlib
 from pathlib import Path
-from typing import List, Optional
+from typing import List
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from backend.core.logging import get_logger
@@ -13,6 +13,20 @@ from backend.core.models import Contract
 from backend.services.llm_client import GroqClient
 
 logger = get_logger(__name__)
+
+
+def _fallback_contract_id(contract_data: dict) -> str:
+    """A stable id for a contract that states none.
+
+    Built from the contractor, project, value and dates, so uploading the same
+    contract again updates one node, while different contracts never share one.
+    """
+    key = "|".join(
+        str(contract_data.get(field) or "").strip().lower()
+        for field in ("contractor_id", "contractor_name", "project_id", "value",
+                      "start_date", "end_date")
+    )
+    return f"CONTRACT-UNIDENTIFIED-{hashlib.sha256(key.encode()).hexdigest()[:12].upper()}"
 
 
 class ContractExtractor:
@@ -194,8 +208,14 @@ Extract the contract data now:
                     except (InvalidOperation, ValueError):
                         logger.warning("skipping_invalid_unit_price", code=code, price=price)
 
+            contract_id = str(contract_data.get("contract_id") or "").strip()
+            if not contract_id:
+                contract_id = _fallback_contract_id(contract_data)
+                warnings.append(f"No contract id in document; stored as {contract_id}")
+                logger.warning("contract_id_missing", generated_id=contract_id)
+
             contract = Contract(
-                id=contract_data.get("contract_id", ""),
+                id=contract_id,
                 contractor_id=contract_data.get("contractor_id", ""),
                 contractor_name=contract_data.get("contractor_name"),
                 project_id=contract_data.get("project_id", ""),

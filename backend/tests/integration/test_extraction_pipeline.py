@@ -111,11 +111,11 @@ class TestExtractionPipeline:
         ), f"Unexpected high-severity anomalies: {high_severity}"
 
         # Step 3: Insert into graph
-        invoice_id = graph_builder.insert_invoice(invoice)
+        invoice_id = graph_builder.insert_invoice(invoice, user_id="integration-test-user")
         assert invoice_id is not None
 
         # Step 4: Verify retrieval
-        retrieved = graph_builder.get_invoice_by_id(invoice_id)
+        retrieved = graph_builder.get_invoice_by_id(invoice_id, user_id="integration-test-user")
         assert retrieved is not None
         assert retrieved["invoice_number"] == invoice.invoice_number
         assert len(retrieved["line_items"]) == len(invoice.line_items)
@@ -219,29 +219,29 @@ class TestGraphInsertion:
             ],
         )
 
-        invoice_id = graph_builder.insert_invoice(invoice)
+        invoice_id = graph_builder.insert_invoice(invoice, user_id="integration-test-user")
         assert invoice_id is not None
 
         # Verify invoice can be retrieved
-        retrieved = graph_builder.get_invoice_by_id(invoice_id)
+        retrieved = graph_builder.get_invoice_by_id(invoice_id, user_id="integration-test-user")
         assert retrieved is not None
 
     def test_idempotency(self, extractor, graph_builder, sample_invoice_pdf):
         """Test uploading same invoice twice doesn't create duplicates."""
         # First upload
         invoice1 = extractor.extract_invoice_from_pdf(sample_invoice_pdf)
-        invoice_id1 = graph_builder.insert_invoice(invoice1)
+        invoice_id1 = graph_builder.insert_invoice(invoice1, user_id="integration-test-user")
 
         # Second upload (same invoice number)
         invoice2 = extractor.extract_invoice_from_pdf(sample_invoice_pdf)
         invoice2.id = invoice1.id  # Use same ID to test MERGE
-        invoice_id2 = graph_builder.insert_invoice(invoice2)
+        invoice_id2 = graph_builder.insert_invoice(invoice2, user_id="integration-test-user")
 
         # Should return same ID
         assert invoice_id1 == invoice_id2
 
         # Verify only one invoice exists
-        retrieved = graph_builder.get_invoice_by_id(invoice_id1)
+        retrieved = graph_builder.get_invoice_by_id(invoice_id1, user_id="integration-test-user")
         assert retrieved is not None
 
 
@@ -254,6 +254,7 @@ class TestChromaDBEmbedding:
         invoice_text = "Invoice INV-2024-0001, concrete work, $5000"
 
         chroma_client.add_document(
+            user_id="integration-test-user",
             collection_name="invoices",
             doc_id=invoice_id,
             text=invoice_text,
@@ -261,11 +262,17 @@ class TestChromaDBEmbedding:
         )
 
         # Verify embedding was created (basic connectivity test)
-        collection = chroma_client.client.get_collection("invoices")
-        result = collection.get(ids=[invoice_id])
+        own = chroma_client.search(
+            "invoices", "concrete work", where={"invoice_number": "INV-2024-0001"},
+            user_id="integration-test-user",
+        )
+        other = chroma_client.search(
+            "invoices", "concrete work", where={"invoice_number": "INV-2024-0001"},
+            user_id="integration-test-other-user",
+        )
 
-        assert result is not None
-        assert len(result["ids"]) > 0
+        assert f"integration-test-user:{invoice_id}" in own["ids"][0]
+        assert other["ids"][0] == []
 
 
 class TestServiceConnectivity:
@@ -293,7 +300,7 @@ class TestPerformance:
         # Full pipeline
         invoice = extractor.extract_invoice_from_pdf(sample_invoice_pdf)
         validator.validate_invoice(invoice)
-        graph_builder.insert_invoice(invoice)
+        graph_builder.insert_invoice(invoice, user_id="integration-test-user")
 
         elapsed = time.time() - start
 

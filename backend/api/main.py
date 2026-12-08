@@ -7,11 +7,12 @@ from backend.core.config import settings
 from backend.core.db import open_pool, close_pool, init_db
 from voronode_logging import VoronodeLogger, CorrelationMiddleware, get_logger
 
-VoronodeLogger.configure("voronode-api", level=settings.log_level)
+VoronodeLogger.configure("voronode-api", level=settings.log_level, env=settings.env)
 
 logger = get_logger(__name__)
 
 from backend.api.routes import router
+from backend.graph.client import close_shared_neo4j_client
 
 # Create FastAPI app
 app = FastAPI(
@@ -23,14 +24,22 @@ app = FastAPI(
 # Correlation ID propagation + HTTP request logging
 app.add_middleware(CorrelationMiddleware)
 
+
+def add_cors(target: FastAPI, origins: list[str]) -> None:
+    """Allow browsers on origins to call the API; with none, add no CORS at all."""
+    if not origins:
+        return
+    target.add_middleware(
+        CORSMiddleware,
+        allow_origins=origins,
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+
 # Configure CORS
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],  # TODO: Configure for production
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+add_cors(app, settings.cors_allowed_origins)
 
 # Include API routes
 app.include_router(router, prefix="/api")
@@ -49,7 +58,10 @@ async def startup_event():
 async def shutdown_event():
     """Run on application shutdown."""
     logger.info("voronode_api_shutting_down")
-    close_pool()
+    try:
+        close_pool()
+    finally:
+        close_shared_neo4j_client()
 
 
 # Root endpoint
