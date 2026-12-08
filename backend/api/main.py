@@ -12,6 +12,7 @@ VoronodeLogger.configure("voronode-api", level=settings.log_level)
 logger = get_logger(__name__)
 
 from backend.api.routes import router
+from backend.api.routers.health import close_health_clients
 
 # Create FastAPI app
 app = FastAPI(
@@ -49,7 +50,10 @@ async def startup_event():
 async def shutdown_event():
     """Run on application shutdown."""
     logger.info("voronode_api_shutting_down")
-    close_pool()
+    try:
+        close_pool()
+    finally:
+        close_health_clients()
 
 
 # Root endpoint
