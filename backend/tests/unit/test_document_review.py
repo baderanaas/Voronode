@@ -216,7 +216,7 @@ def test_approving_a_contract_stores_it_for_the_owner(saved, manager):
         wm.resume_workflow(doc_id, {"approved": True}, user_id="user-a")
 
 
-def test_failed_store_on_approval_ends_failed(saved, manager):
+def test_failed_store_on_approval_stays_in_the_queue_for_retry(saved, manager):
     wm, _ = manager
     doc_id = _quarantined_contract()["document_id"]
 
@@ -224,8 +224,26 @@ def test_failed_store_on_approval_ends_failed(saved, manager):
         builder.return_value.insert_contract.side_effect = RuntimeError("neo4j down")
         final = wm.resume_workflow(doc_id, {"approved": True}, user_id="user-a")
 
-    assert final["status"] == "failed"
-    assert saved[doc_id]["state"]["status"] == "failed"
+    assert final["status"] == "quarantined"
+    assert saved[doc_id]["state"]["paused"] is True
+    assert "approve again" in saved[doc_id]["state"]["pause_reason"]
+
+    with patch(GRAPH) as builder:
+        builder.return_value.insert_contract.return_value = "CON-1"
+        retried = wm.resume_workflow(doc_id, {"approved": True}, user_id="user-a")
+
+    assert retried["status"] == "completed"
+
+
+def test_approval_with_corrections_is_refused(saved, manager):
+    wm, _ = manager
+    doc_id = _quarantined_contract()["document_id"]
+
+    with patch(GRAPH) as builder, pytest.raises(document_review.CorrectionsNotSupported):
+        wm.resume_workflow(doc_id, {"approved": True, "corrections": {"value": 1}}, user_id="user-a")
+
+    builder.assert_not_called()
+    assert saved[doc_id]["state"]["paused"] is True
 
 
 def test_rejecting_a_contract_stores_nothing(saved, manager):

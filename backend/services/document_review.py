@@ -98,6 +98,36 @@ def quarantine_document(
     return state
 
 
+def hold_or_store(
+    document_type: str,
+    payload: Dict[str, Any],
+    warnings: Any,
+    *,
+    user_id: str,
+    details: Dict[str, Any],
+    label: str,
+) -> Dict[str, Any]:
+    """Quarantine a flagged upload, or store a clean one, and return the tool result.
+
+    payload: JSON-ready models (model_dump(mode="json")), as store_document reads them.
+    details: type-specific fields to report (ids, names, amounts).
+    label: how the summary names the document, e.g. "Contract CON-1 with Acme".
+    """
+    warnings = clean_warnings(warnings)
+    if warnings:
+        state = quarantine_document(document_type, payload, warnings, user_id=user_id)
+        return {**quarantined_result(state, label), **details, "warnings": warnings}
+
+    stored_id = store_document(document_type, payload, user_id=user_id)
+    logger.debug("document_stored", document_type=document_type, stored_id=stored_id)
+    return {
+        "status": "success",
+        **details,
+        "warnings": warnings,
+        "summary": f"{label} processed and stored (ID: {stored_id}).",
+    }
+
+
 def quarantined_result(state: Dict[str, Any], label: str) -> Dict[str, Any]:
     """The upload tool result for a document held for review (same keys as invoices)."""
     document_id = state["document_id"]
@@ -120,11 +150,13 @@ def resume_document(
 ) -> Dict[str, Any]:
     """Apply a reviewer's decision to a quarantined contract or budget.
 
-    Approve stores the document; reject stores nothing. Corrections are refused:
-    these types have no re-validation step to run them through.
+    Approve stores the document; reject stores nothing. Corrections are refused,
+    with or without approval: these types have no re-validation step to run
+    them through. If storing fails, the document stays quarantined so the
+    reviewer can approve it again.
     """
     approved = bool(human_feedback.get("approved"))
-    if not approved and human_feedback.get("corrections"):
+    if human_feedback.get("corrections"):
         raise CorrectionsNotSupported(
             "Corrections are not supported for contracts or budgets; approve or reject it"
         )
@@ -141,7 +173,10 @@ def resume_document(
             state["status"] = "completed"
         except Exception as e:
             logger.error("document_store_failed", document_id=document_id, error=str(e))
-            state["status"] = "failed"
+            reason = "Storing the approved document failed; approve again to retry"
+            state.update(
+                status="quarantined", paused=True, pause_reason=reason, quarantine_reason=reason
+            )
             state["error_history"] = (state.get("error_history") or []) + [
                 {"node": "store_document", "error": str(e)}
             ]

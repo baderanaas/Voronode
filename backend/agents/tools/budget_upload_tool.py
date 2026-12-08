@@ -89,53 +89,31 @@ class BudgetUploadTool:
                 for line_data in budget_data["budget_lines"]
             ]
 
+            # --- Step 3: Store, or hold for review when validation warns ---
             from backend.services import document_review
-            warnings = document_review.clean_warnings(budget.validation_warnings)
-            budget.validation_warnings = warnings
-            details = {
-                "budget_id": budget.id,
-                "project_id": budget.project_id,
-                "project_name": budget.project_name,
-                "total_allocated": float(budget.total_allocated),
-                "total_spent": float(budget.total_spent),
-                "line_count": budget.line_count,
-            }
-
-            # --- Step 3: Hold for review when validation warns ---
-            if warnings:
-                state = document_review.quarantine_document(
-                    "budget",
-                    {
-                        "budget": budget.model_dump(mode="json"),
-                        "budget_lines": [line.model_dump(mode="json") for line in budget_lines],
-                    },
-                    warnings,
-                    user_id=user_id,
-                )
-                label = f"Budget for {budget.project_name}"
-                return {
-                    **document_review.quarantined_result(state, label),
-                    **details,
-                    "warnings": warnings,
-                }
-
-            # --- Step 4: Insert into Neo4j ---
-            from backend.services.graph_builder import GraphBuilder
-            graph_builder = GraphBuilder()
-            budget_id = graph_builder.insert_budget(budget, budget_lines, user_id=user_id)
-
-            summary = (
-                f"Budget for {budget.project_name} with total allocation of "
-                f"${float(budget.total_allocated):,.2f} processed and stored (ID: {budget_id})."
+            # The stored budget keeps only real warnings, not blanks or placeholders.
+            budget.validation_warnings = document_review.clean_warnings(budget.validation_warnings)
+            return document_review.hold_or_store(
+                "budget",
+                {
+                    "budget": budget.model_dump(mode="json"),
+                    "budget_lines": [line.model_dump(mode="json") for line in budget_lines],
+                },
+                budget.validation_warnings,
+                user_id=user_id,
+                details={
+                    "budget_id": budget.id,
+                    "project_id": budget.project_id,
+                    "project_name": budget.project_name,
+                    "total_allocated": float(budget.total_allocated),
+                    "total_spent": float(budget.total_spent),
+                    "line_count": budget.line_count,
+                },
+                label=(
+                    f"Budget for {budget.project_name} with total allocation of "
+                    f"${float(budget.total_allocated):,.2f}"
+                ),
             )
-
-            logger.debug(
-                "budget_upload_tool_success",
-                budget_id=budget_id,
-                project_name=budget.project_name,
-            )
-
-            return {"status": "success", **details, "summary": summary}
 
         except Exception as e:
             logger.error("budget_upload_tool_failed", file_path=file_path, error=str(e))

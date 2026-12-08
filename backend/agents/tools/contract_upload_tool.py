@@ -66,44 +66,24 @@ class ContractUploadTool:
             warnings = extractor.validate_extracted_contract(contract_data)
             contract = extractor._build_contract_model(contract_data, warnings)
 
+            # --- Step 3: Store, or hold for review when validation warns ---
             from backend.services import document_review
-            warnings = document_review.clean_warnings(warnings)
-            details = {
-                "contract_id": contract.id,
-                "contractor_name": contract.contractor_name,
-                "project_name": contract.project_name,
-                "value": float(contract.value),
-                "warnings": warnings,
-            }
-
-            # --- Step 3: Hold for review when validation warns ---
-            if warnings:
-                state = document_review.quarantine_document(
-                    "contract",
-                    {"contract": contract.model_dump(mode="json")},
-                    warnings,
-                    user_id=user_id,
-                )
-                label = f"Contract {contract.id} with {contract.contractor_name}"
-                return {**document_review.quarantined_result(state, label), **details}
-
-            # --- Step 4: Insert into Neo4j ---
-            from backend.services.graph_builder import GraphBuilder
-            graph_builder = GraphBuilder()
-            contract_id = graph_builder.insert_contract(contract, user_id=user_id)
-
-            summary = (
-                f"Contract {contract.id} with {contract.contractor_name} "
-                f"for ${contract.value:,.2f} processed and stored."
+            return document_review.hold_or_store(
+                "contract",
+                {"contract": contract.model_dump(mode="json")},
+                warnings,
+                user_id=user_id,
+                details={
+                    "contract_id": contract.id,
+                    "contractor_name": contract.contractor_name,
+                    "project_name": contract.project_name,
+                    "value": float(contract.value),
+                },
+                label=(
+                    f"Contract {contract.id} with {contract.contractor_name} "
+                    f"for ${contract.value:,.2f}"
+                ),
             )
-
-            logger.debug(
-                "contract_upload_tool_success",
-                contract_id=contract_id,
-                contractor_name=contract.contractor_name,
-            )
-
-            return {"status": "success", **details, "summary": summary}
 
         except Exception as e:
             logger.error("contract_upload_tool_failed", file_path=file_path, error=str(e))
