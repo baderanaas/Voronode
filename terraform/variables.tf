@@ -59,12 +59,6 @@ variable "gemini_api_key" {
   sensitive   = true
 }
 
-variable "anthropic_api_key" {
-  description = "Anthropic API key"
-  type        = string
-  sensitive   = true
-}
-
 variable "tavily_api_key" {
   description = "Tavily search API key (optional)"
   type        = string
@@ -124,12 +118,6 @@ variable "gemini_model" {
   description = "Gemini model for planner agent"
   type        = string
   default     = "gemini-2.5-pro"
-}
-
-variable "anthropic_model" {
-  description = "Anthropic model (unused: the Cypher query tool runs on Groq)"
-  type        = string
-  default     = "claude-haiku-4-5-20251001"
 }
 
 # --- Container images (set after first ACR push) ---

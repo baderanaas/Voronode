@@ -60,13 +60,6 @@ resource "azurerm_key_vault_secret" "gemini_api_key" {
   depends_on   = [azurerm_role_assignment.kv_admin]
 }
 
-resource "azurerm_key_vault_secret" "anthropic_api_key" {
-  name         = "anthropic-api-key"
-  value        = var.anthropic_api_key
-  key_vault_id = azurerm_key_vault.main.id
-  depends_on   = [azurerm_role_assignment.kv_admin]
-}
-
 resource "azurerm_key_vault_secret" "tavily_api_key" {
   name         = "tavily-api-key"
   value        = var.tavily_api_key

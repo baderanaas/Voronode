@@ -2,7 +2,6 @@
 
 from unittest.mock import Mock, patch
 
-import anthropic
 import groq
 import httpx
 import openai
@@ -19,7 +18,7 @@ from backend.agents.tools.vector_search_tool import VectorSearchTool
 from backend.agents.tools.web_search_tool import WebSearchTool
 from backend.core.outages import OUTAGE_ERRORS, DependencyUnavailable, is_outage
 from backend.graph.client import Neo4jClient
-from backend.services.llm_client import AnthropicClient, GroqClient, OpenAIClient
+from backend.services.llm_client import GroqClient, OpenAIClient
 from backend.vector.client import ChromaDBClient
 
 CLOSED_PORT = 7999
@@ -40,8 +39,8 @@ def _unreachable_neo4j():
     return client
 
 
-def _anthropic_down():
-    return anthropic.APIConnectionError(request=httpx.Request("POST", "https://api.anthropic.com"))
+def _groq_down():
+    return groq.APIConnectionError(request=httpx.Request("POST", "https://api.groq.com"))
 
 
 def _cypher_tool(llm_error=None):
@@ -54,7 +53,7 @@ def _cypher_tool(llm_error=None):
 
 
 TOOLS_DOWN = {
-    "cypher_llm": lambda: _cypher_tool(llm_error=_anthropic_down()),
+    "cypher_llm": lambda: _cypher_tool(llm_error=_groq_down()),
     "cypher_neo4j": lambda: _cypher_tool(),
     "graph_explorer": lambda: _bare(GraphExplorerTool, neo4j_client=_unreachable_neo4j()),
     "compliance": lambda: _bare(ComplianceCheckTool, neo4j_client=_unreachable_neo4j()),
@@ -88,7 +87,6 @@ def test_tool_lets_outages_reach_the_breaker(name):
 CLOSED_URL = f"http://127.0.0.1:{CLOSED_PORT}"
 
 REAL_LLM_CLIENTS_DOWN = {
-    "anthropic": (AnthropicClient, lambda: anthropic.Anthropic(api_key="x", base_url=CLOSED_URL, max_retries=0)),
     "openai": (OpenAIClient, lambda: openai.OpenAI(api_key="x", base_url=CLOSED_URL, max_retries=0)),
     "groq": (GroqClient, lambda: groq.Groq(api_key="x", base_url=CLOSED_URL, max_retries=0)),
 }
@@ -199,11 +197,11 @@ def test_neo4j_outage_opens_the_breaker(shared):
 
 
 def _slow_request_errors():
-    request = httpx.Request("POST", "https://api.anthropic.com")
+    request = httpx.Request("POST", "https://api.groq.com")
     response = httpx.Response(500, request=request)
     return {
-        "llm_read_timeout": anthropic.APITimeoutError(request=request),
-        "llm_5xx": anthropic.InternalServerError("boom", response=response, body=None),
+        "llm_read_timeout": groq.APITimeoutError(request=request),
+        "llm_5xx": groq.InternalServerError("boom", response=response, body=None),
         "http_read_timeout": httpx.ReadTimeout("slow", request=request),
         "requests_read_timeout": requests.ReadTimeout("slow"),
         "socket_timeout": TimeoutError("slow"),
@@ -214,13 +212,13 @@ def _slow_request_errors():
 
 
 def _sdk_error_caused_by(cause):
-    request = httpx.Request("POST", "https://api.anthropic.com")
+    request = httpx.Request("POST", "https://api.groq.com")
     try:
         try:
             raise cause
         except Exception as err:
-            raise anthropic.APIConnectionError(request=request) from err
-    except anthropic.APIConnectionError as wrapped:
+            raise groq.APIConnectionError(request=request) from err
+    except groq.APIConnectionError as wrapped:
         return wrapped
 
 

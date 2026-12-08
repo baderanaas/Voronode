@@ -10,7 +10,6 @@ Tools let OUTAGE_ERRORS propagate and turn every other error into a failed
 result; the breaker then counts the ones is_outage accepts.
 """
 
-import anthropic
 import groq
 import httpx
 import openai
@@ -24,7 +23,6 @@ class DependencyUnavailable(ConnectionError):
 
 
 _SDK_CONNECTION_ERRORS = (
-    anthropic.APIConnectionError,
     openai.APIConnectionError,
     groq.APIConnectionError,
 )

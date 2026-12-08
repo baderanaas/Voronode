@@ -11,7 +11,6 @@ BASE = {
     "groq_api_key": "g",
     "openai_api_key": "o",
     "gemini_api_key": "m",
-    "anthropic_api_key": "a",
     "neo4j_password": "a-strong-neo4j-password",
     "jwt_secret_key": STRONG_JWT,
     "database_url": "postgresql://app:a-long-db-password@db:5432/voronode",

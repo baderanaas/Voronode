@@ -133,7 +133,7 @@ backend/
 │   └── mem0_client.py           ← Mem0 semantic memory (user_id scoped)
 │
 ├── services/
-│   ├── llm_client.py            ← Gemini, OpenAI, Anthropic, Groq clients with retry
+│   ├── llm_client.py            ← Gemini, OpenAI, Groq clients with retry
 │   ├── graph_builder.py         ← Neo4j MERGE-based node/relationship creation
 │   └── workflow_manager.py      ← Workflow state persistence + quarantine tracking
 │

@@ -10,12 +10,12 @@ import pytest
 from backend.agents.tools.cypher_query_tool import CypherQueryTool
 
 
-class TestCypherHaikuIntegration:
-    """Test suite for Claude Haiku template selection."""
+class TestCypherTemplateSelection:
+    """Test suite for Groq template selection."""
 
     @pytest.fixture
     def tool(self):
-        """Initialize CypherQueryTool with Haiku."""
+        """Initialize CypherQueryTool with its Groq LLM."""
         return CypherQueryTool()
 
     def test_simple_filter_high_value_invoices(self, tool):
