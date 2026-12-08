@@ -9,6 +9,12 @@ from backend.core.db import get_pool
 logger = get_logger(__name__)
 
 
+def _require_owner(user_id: Optional[str]) -> None:
+    """Refuse to write or list workflows without an owner; NULL rows would leak."""
+    if not user_id:
+        raise ValueError("user_id is required for workflow storage")
+
+
 class WorkflowStore:
     """Postgres-based persistence for workflow states."""
 
@@ -20,9 +26,11 @@ class WorkflowStore:
         self,
         document_id: str,
         state: Dict[str, Any],
-        user_id: Optional[str] = None,
+        *,
+        user_id: str,
     ):
-        """Save or update workflow state."""
+        """Save or update workflow state; every row must have an owner."""
+        _require_owner(user_id)
         with get_pool().connection() as conn:
             conn.execute(
                 """
@@ -71,19 +79,15 @@ class WorkflowStore:
             }
         return None
 
-    def get_all_quarantined(self, user_id: Optional[str] = None) -> List[Dict[str, Any]]:
-        """Get all workflows with paused=TRUE, optionally filtered by owner."""
+    def get_all_quarantined(self, *, user_id: str) -> List[Dict[str, Any]]:
+        """Get user_id's workflows with paused=TRUE."""
+        _require_owner(user_id)
         with get_pool().connection() as conn:
-            if user_id:
-                rows = conn.execute(
-                    "SELECT * FROM workflow_states WHERE paused = TRUE AND user_id = %s "
-                    "ORDER BY updated_at DESC",
-                    (user_id,),
-                ).fetchall()
-            else:
-                rows = conn.execute(
-                    "SELECT * FROM workflow_states WHERE paused = TRUE ORDER BY updated_at DESC"
-                ).fetchall()
+            rows = conn.execute(
+                "SELECT * FROM workflow_states WHERE paused = TRUE AND user_id = %s "
+                "ORDER BY updated_at DESC",
+                (user_id,),
+            ).fetchall()
         workflows = [
             {
                 "document_id": row["document_id"],
@@ -99,22 +103,15 @@ class WorkflowStore:
         logger.debug("quarantined_workflows_retrieved", count=len(workflows))
         return workflows
 
-    def get_all_by_status(
-        self, status: str, user_id: Optional[str] = None
-    ) -> List[Dict[str, Any]]:
-        """Get all workflows with a specific status, optionally filtered by owner."""
+    def get_all_by_status(self, status: str, *, user_id: str) -> List[Dict[str, Any]]:
+        """Get user_id's workflows with a specific status."""
+        _require_owner(user_id)
         with get_pool().connection() as conn:
-            if user_id:
-                rows = conn.execute(
-                    "SELECT * FROM workflow_states WHERE status = %s AND user_id = %s "
-                    "ORDER BY updated_at DESC",
-                    (status, user_id),
-                ).fetchall()
-            else:
-                rows = conn.execute(
-                    "SELECT * FROM workflow_states WHERE status = %s ORDER BY updated_at DESC",
-                    (status,),
-                ).fetchall()
+            rows = conn.execute(
+                "SELECT * FROM workflow_states WHERE status = %s AND user_id = %s "
+                "ORDER BY updated_at DESC",
+                (status, user_id),
+            ).fetchall()
         return [
             {
                 "document_id": row["document_id"],
@@ -130,18 +127,14 @@ class WorkflowStore:
             for row in rows
         ]
 
-    def get_all_workflows(self, user_id: Optional[str] = None) -> List[Dict[str, Any]]:
-        """Get all workflows regardless of status, optionally filtered by owner."""
+    def get_all_workflows(self, *, user_id: str) -> List[Dict[str, Any]]:
+        """Get all of user_id's workflows regardless of status."""
+        _require_owner(user_id)
         with get_pool().connection() as conn:
-            if user_id:
-                rows = conn.execute(
-                    "SELECT * FROM workflow_states WHERE user_id = %s ORDER BY updated_at DESC",
-                    (user_id,),
-                ).fetchall()
-            else:
-                rows = conn.execute(
-                    "SELECT * FROM workflow_states ORDER BY updated_at DESC"
-                ).fetchall()
+            rows = conn.execute(
+                "SELECT * FROM workflow_states WHERE user_id = %s ORDER BY updated_at DESC",
+                (user_id,),
+            ).fetchall()
         return [
             {
                 "document_id": row["document_id"],
@@ -157,11 +150,12 @@ class WorkflowStore:
             for row in rows
         ]
 
-    def delete_workflow(self, document_id: str):
-        """Delete a workflow state."""
+    def delete_workflow(self, document_id: str, *, user_id: str):
+        """Delete one of user_id's workflow states."""
+        _require_owner(user_id)
         with get_pool().connection() as conn:
             conn.execute(
-                "DELETE FROM workflow_states WHERE document_id = %s",
-                (document_id,),
+                "DELETE FROM workflow_states WHERE document_id = %s AND user_id = %s",
+                (document_id, user_id),
             )
         logger.debug("workflow_state_deleted", document_id=document_id)

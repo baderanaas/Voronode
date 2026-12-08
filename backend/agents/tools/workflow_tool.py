@@ -153,7 +153,7 @@ class WorkflowTool:
     def _get_workflow_status(self, workflow_id: str, user_id: str) -> Dict[str, Any]:
         """Get the status of one of user_id's workflows; others read as not found."""
         try:
-            workflow = self.workflow_manager.get_workflow_status(workflow_id)
+            workflow = self.workflow_manager.get_workflow_status(workflow_id, user_id=user_id)
 
             if not workflow or workflow.get("user_id") != user_id:
                 return {

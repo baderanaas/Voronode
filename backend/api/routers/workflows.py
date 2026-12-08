@@ -103,8 +103,8 @@ async def resume_workflow(
         )
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
-    except PermissionError as e:
-        raise HTTPException(status_code=403, detail=str(e))
+    except PermissionError:
+        raise HTTPException(status_code=404, detail="Workflow not found")
     except Exception as e:
         logger.error("workflow_resume_failed", document_id=document_id, error=str(e))
         raise HTTPException(status_code=500, detail=f"Failed to resume workflow: {e}")
@@ -118,13 +118,9 @@ async def get_workflow_status(
     user_id = current_user["id"]
     logger.debug("workflow_status_requested", document_id=document_id, user_id=user_id)
     try:
-        workflow = get_workflow_manager().get_workflow_status(document_id)
+        workflow = get_workflow_manager().get_workflow_status(document_id, user_id=user_id)
         if not workflow:
             raise HTTPException(status_code=404, detail="Workflow not found")
-
-        stored_uid = workflow.get("user_id")
-        if stored_uid and stored_uid != user_id:
-            raise HTTPException(status_code=403, detail="Workflow not found")
         return WorkflowStatusResponse(
             document_id=workflow["document_id"],
             status=workflow["status"],
@@ -170,12 +166,8 @@ async def get_workflow(
     user_id = current_user["id"]
     logger.debug("workflow_get_requested", workflow_id=workflow_id, user_id=user_id)
     try:
-        workflow = get_workflow_manager().get_workflow_status(workflow_id)
+        workflow = get_workflow_manager().get_workflow_status(workflow_id, user_id=user_id)
         if not workflow:
-            raise HTTPException(status_code=404, detail="Workflow not found")
-
-        stored_uid = workflow.get("user_id")
-        if stored_uid and stored_uid != user_id:
             raise HTTPException(status_code=404, detail="Workflow not found")
         return workflow
     except HTTPException:

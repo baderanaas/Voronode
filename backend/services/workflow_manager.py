@@ -32,6 +32,9 @@ class WorkflowManager:
         Returns:
             Final workflow state
         """
+        if not user_id:
+            raise ValueError("user_id is required to run a workflow")
+
         document_id = str(uuid.uuid4())
         start_time = time.time()
 
@@ -166,16 +169,13 @@ class WorkflowManager:
         )
 
         # Load existing state
-        stored = self.store.get_workflow(document_id)
-
-        if not stored:
-            raise ValueError(f"Workflow not found: {document_id}")
-
-        stored_user_id = stored.get("user_id")
         if not user_id:
             raise ValueError("user_id is required to resume a workflow")
-        if stored_user_id and stored_user_id != user_id:
-            raise PermissionError(f"Workflow {document_id} does not belong to this user")
+
+        stored = self.store.get_workflow(document_id)
+        stored_user_id = stored.get("user_id") if stored else None
+        if not stored or stored_user_id != user_id:
+            raise PermissionError("Workflow not found")
 
         state = stored["state"]
         state["user_id"] = state.get("user_id") or stored_user_id or user_id
@@ -288,51 +288,55 @@ class WorkflowManager:
             values = {**stored_state, **updates}
         self.workflow.update_state(config, values, as_node="quarantine")
 
-    def get_workflow_status(self, document_id: str) -> Optional[Dict[str, Any]]:
+    def get_workflow_status(self, document_id: str, *, user_id: str) -> Optional[Dict[str, Any]]:
         """
-        Get current workflow state.
+        Get current workflow state, if user_id owns it.
 
         Args:
             document_id: Document ID
+            user_id: Caller; workflows with no owner or another owner read as missing
 
         Returns:
-            Workflow state or None if not found
+            Workflow state or None if not found or not owned
         """
-        return self.store.get_workflow(document_id)
+        stored = self.store.get_workflow(document_id)
+        if not stored or not user_id or stored.get("user_id") != user_id:
+            return None
+        return stored
 
-    def get_quarantined_workflows(self, user_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    def get_quarantined_workflows(self, *, user_id: str) -> List[Dict[str, Any]]:
         """
         Get all workflows awaiting human review, scoped to the given user.
 
         Args:
-            user_id: When provided, only return workflows owned by this user.
+            user_id: Only workflows owned by this user are returned.
 
         Returns:
             List of quarantined workflow states
         """
         return self.store.get_all_quarantined(user_id=user_id)
 
-    def get_workflows_by_status(self, status: str, user_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    def get_workflows_by_status(self, status: str, *, user_id: str) -> List[Dict[str, Any]]:
         """
         Get all workflows with a specific status, scoped to the given user.
 
         Args:
             status: Workflow status
-            user_id: When provided, only return workflows owned by this user.
+            user_id: Only workflows owned by this user are returned.
 
         Returns:
             List of workflow states
         """
         return self.store.get_all_by_status(status, user_id=user_id)
 
-    def list_workflows(self, status: Optional[str] = None, limit: int = 100, user_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    def list_workflows(self, status: Optional[str] = None, limit: int = 100, *, user_id: str) -> List[Dict[str, Any]]:
         """
-        List all workflows, optionally filtered by status and owner.
+        List user_id's workflows, optionally filtered by status.
 
         Args:
             status: Optional status filter
             limit: Maximum number of workflows to return
-            user_id: When provided, only return workflows owned by this user.
+            user_id: Only workflows owned by this user are returned.
 
         Returns:
             List of workflow states

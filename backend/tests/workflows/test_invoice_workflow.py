@@ -207,14 +207,14 @@ def test_workflow_state_persistence(mock_get_pool):
     }
 
     store = WorkflowStore(db_path="test_workflow_states.db")
-    store.save_workflow("test-persistence-123", test_state)
+    store.save_workflow("test-persistence-123", test_state, user_id="user-a")
     retrieved = store.get_workflow("test-persistence-123")
 
     assert retrieved is not None
     assert retrieved["document_id"] == "test-persistence-123"
     assert retrieved["status"] == "processing"
 
-    store.delete_workflow("test-persistence-123")
+    store.delete_workflow("test-persistence-123", user_id="user-a")
 
 
 @patch("backend.storage.workflow_store.get_pool")
@@ -245,13 +245,13 @@ def test_quarantine_retrieval(mock_get_pool):
     ]
 
     store = WorkflowStore(db_path="test_workflow_states.db")
-    store.save_workflow("test-quarantine-123", quarantined_state)
-    quarantined = store.get_all_quarantined()
+    store.save_workflow("test-quarantine-123", quarantined_state, user_id="user-a")
+    quarantined = store.get_all_quarantined(user_id="user-a")
 
     assert len(quarantined) > 0
     assert any(w["document_id"] == "test-quarantine-123" for w in quarantined)
 
-    store.delete_workflow("test-quarantine-123")
+    store.delete_workflow("test-quarantine-123", user_id="user-a")
 
 
 @patch("backend.services.workflow_manager.compile_workflow_with_checkpoints")
