@@ -1,5 +1,6 @@
 """The executor and its tools are shared across requests; breakers count outages only."""
 
+import inspect
 from unittest.mock import Mock
 
 import pytest
@@ -108,3 +109,13 @@ def test_breaker_counts_only_consecutive_failures():
 
     assert breaker.state == CircuitState.CLOSED
     assert breaker.failure_count == 2
+
+
+@pytest.mark.parametrize("context", [None, {"previous": []}], ids=["one_way", "react"])
+@pytest.mark.parametrize("tool_name", sorted(executor_agent.TOOL_MODULES))
+def test_every_real_tool_accepts_executor_arguments(tool_name, context):
+    """Every real tool class accepts exactly what the executor passes to run()."""
+    cls = executor_agent.load_tool_class(tool_name)
+    kwargs = executor_agent.tool_run_kwargs("q", "a", "u", context)
+
+    inspect.signature(cls.run).bind(None, **kwargs)

@@ -40,6 +40,8 @@ class PythonREPLTool:
         action: str = "",
         context: Optional[Dict[str, Any]] = None,
         code: Optional[str] = None,
+        *,
+        user_id: str,
     ) -> Dict[str, Any]:
         """
         Evaluate a calculation script.
@@ -48,6 +50,8 @@ class PythonREPLTool:
             query: User's original query (unused; kept for the tool interface)
             action: Description containing the script, optionally in a code block
             context: Previous results (unused)
+            user_id: Caller; accepted like every executor tool. This tool reads no
+                user data, so results do not depend on it.
             code: Script to evaluate (extracted from action if not provided)
 
         Returns:

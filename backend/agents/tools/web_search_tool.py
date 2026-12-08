@@ -53,6 +53,8 @@ class WebSearchTool:
         action: str = "",
         context: Optional[Dict[str, Any]] = None,
         num_results: int = 5,
+        *,
+        user_id: str,
     ) -> Dict[str, Any]:
         """
         Search the web for information.
@@ -61,6 +63,8 @@ class WebSearchTool:
             query: User's original query
             action: Specific search query or action
             context: Additional context (not used for web search)
+            user_id: Caller; accepted like every executor tool. This tool reads no
+                user data, so results do not depend on it.
             num_results: Number of results to return (default: 5)
 
         Returns:

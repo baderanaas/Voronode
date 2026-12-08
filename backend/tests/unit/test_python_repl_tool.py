@@ -109,24 +109,24 @@ def test_comprehension_variables_do_not_leak():
 
 def test_tool_reports_refusals_without_running():
     tool = PythonREPLTool()
-    result = tool.run(action="```python\n().__class__.__subclasses__()\n```")
+    result = tool.run(action="```python\n().__class__.__subclasses__()\n```", user_id="u")
     assert result["success"] is False
     assert result["error"].startswith("Not allowed")
 
 
 def test_tool_returns_result():
-    result = PythonREPLTool().run(code="round(math.fsum([0.1] * 10), 2)")
+    result = PythonREPLTool().run(code="round(math.fsum([0.1] * 10), 2)", user_id="u")
     assert result == {"result": "1.0", "success": True, "code": "round(math.fsum([0.1] * 10), 2)"}
 
 
 def test_tool_reports_runtime_errors():
-    result = PythonREPLTool().run(code="1 / 0")
+    result = PythonREPLTool().run(code="1 / 0", user_id="u")
     assert result["success"] is False
     assert "ZeroDivisionError" in result["error"]
 
 
 def test_print_does_not_touch_process_stdout(capsys):
-    PythonREPLTool().run(code="print('inside')")
+    PythonREPLTool().run(code="print('inside')", user_id="u")
     assert capsys.readouterr().out == ""
 
 
@@ -143,7 +143,7 @@ def test_mean_keeps_decimal_exact():
 def test_prose_is_reported_as_unparseable_not_refused():
     with pytest.raises(CalculationSyntaxError):
         run("compute the NPV, rate = 8%")
-    result = PythonREPLTool().run(code="compute the NPV, rate = 8%")
+    result = PythonREPLTool().run(code="compute the NPV, rate = 8%", user_id="u")
     assert result["error"].startswith("Could not parse")
 
 

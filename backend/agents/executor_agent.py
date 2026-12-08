@@ -15,6 +15,7 @@ Enhanced with:
 """
 
 from backend.core.logging import get_logger
+import importlib
 import threading
 import time
 from typing import Callable, Dict, Any, List, Optional
@@ -36,24 +37,37 @@ INFRASTRUCTURE_ERRORS = (
 )
 
 
-def _tool_factory(module: str, name: str) -> Callable[[], Any]:
-    def build():
-        import importlib
+TOOL_MODULES: Dict[str, str] = {
+    "CypherQueryTool": "cypher_query_tool",
+    "VectorSearchTool": "vector_search_tool",
+    "CalculatorTool": "calculator_tool",
+    "GraphExplorerTool": "graph_explorer_tool",
+    "ComplianceCheckTool": "compliance_check_tool",
+    "DateTimeTool": "datetime_tool",
+    "WebSearchTool": "web_search_tool",
+    "PythonREPLTool": "python_repl_tool",
+}
+"""Executor tool name -> module in backend.agents.tools defining a class of that name."""
 
-        return getattr(importlib.import_module(f"backend.agents.tools.{module}"), name)()
 
-    return build
+def load_tool_class(tool_name: str) -> type:
+    """Import the class for one of the executor's tools."""
+    module = importlib.import_module(f"backend.agents.tools.{TOOL_MODULES[tool_name]}")
+    return getattr(module, tool_name)
+
+
+def tool_run_kwargs(
+    query: str, action: str, user_id: str, context: Optional[Dict[str, Any]] = None
+) -> Dict[str, Any]:
+    """The keyword arguments the executor passes to every tool's run()."""
+    kwargs: Dict[str, Any] = {"query": query, "action": action, "user_id": user_id}
+    if context:
+        kwargs["context"] = context
+    return kwargs
 
 
 TOOL_FACTORIES: Dict[str, Callable[[], Any]] = {
-    "CypherQueryTool": _tool_factory("cypher_query_tool", "CypherQueryTool"),
-    "VectorSearchTool": _tool_factory("vector_search_tool", "VectorSearchTool"),
-    "CalculatorTool": _tool_factory("calculator_tool", "CalculatorTool"),
-    "GraphExplorerTool": _tool_factory("graph_explorer_tool", "GraphExplorerTool"),
-    "ComplianceCheckTool": _tool_factory("compliance_check_tool", "ComplianceCheckTool"),
-    "DateTimeTool": _tool_factory("datetime_tool", "DateTimeTool"),
-    "WebSearchTool": _tool_factory("web_search_tool", "WebSearchTool"),
-    "PythonREPLTool": _tool_factory("python_repl_tool", "PythonREPLTool"),
+    name: (lambda name=name: load_tool_class(name)()) for name in TOOL_MODULES
 }
 
 _shared_executor: Optional["ExecutorAgent"] = None
@@ -160,10 +174,7 @@ class ExecutorAgent:
         try:
             # Execute with circuit breaker protection
             def run_tool():
-                kwargs = {"query": user_query, "action": action, "user_id": user_id}
-                if context:
-                    kwargs["context"] = context
-                return tool.run(**kwargs)
+                return tool.run(**tool_run_kwargs(user_query, action, user_id, context))
 
             # Execute with timeout using ThreadPoolExecutor
             pool = ThreadPoolExecutor(max_workers=1)
