@@ -27,7 +27,7 @@ AI-powered autonomous financial risk and compliance system for construction fina
 │  Ingestion  │    │  Multi-Agent System  (LangGraph StateGraph)    │
 │  Pipeline   │    │                                                │
 │  Extract    │    │  PlannerAgent   → Gemini 2.5 Pro              │
-│  Validate   │    │  ExecutorAgent  → 13 tools                    │
+│  Validate   │    │  ExecutorAgent  → 8 tools                     │
 │  Audit      │    │  ValidatorAgent → GPT-4o-mini                 │
 │  Insert     │    │  ResponderAgent → GPT-4o-mini                 │
 └──────┬──────┘    └──────────────────────┬─────────────────────────┘
@@ -166,7 +166,7 @@ voronode/
 │   │   ├── validator_agent.py     # Result validation & retry feedback
 │   │   ├── responder_agent.py     # Response formatting (text/table/chart)
 │   │   ├── upload_agent.py        # Document processing pipeline
-│   │   ├── tools/                 # 13 executor tools
+│   │   ├── tools/                 # Executor + upload tools
 │   │   └── prompts/               # Jinja2 prompt templates (.j2)
 │   ├── api/
 │   │   ├── main.py                # FastAPI app (CORS, startup)
@@ -262,23 +262,22 @@ Stream response to frontend
 
 ### Executor tools
 
+ExecutorAgent registers 8 tools:
+
 | Tool | Purpose |
 |---|---|
 | `CypherQueryTool` | Generate + execute Neo4j Cypher (Claude Haiku 4.5) |
 | `VectorSearchTool` | ChromaDB semantic search on indexed documents |
 | `CalculatorTool` | Safe arithmetic evaluation |
-| `DatetimeTool` | Date parsing, difference, formatting |
+| `DateTimeTool` | Date parsing, difference, formatting |
 | `WebSearchTool` | Tavily web search (optional) |
-| `PythonReplTool` | Restricted Python execution |
+| `PythonREPLTool` | Restricted Python execution |
 | `GraphExplorerTool` | Neo4j relationship traversal |
 | `ComplianceCheckTool` | Validate invoice against contract terms |
-| `InvoiceUploadTool` | Handle invoice PDF uploads |
-| `ContractUploadTool` | Handle contract document uploads |
-| `BudgetUploadTool` | Handle budget document uploads |
-| `WorkflowTool` | Manage LangGraph workflow execution |
-| `GraphExplorerTool` | Explore graph topology |
 
-All tools: `.run(action, context, user_id)` · 30s timeout · circuit breaker (3 failures → 60s cooldown)
+UploadAgent uses 3 more: `InvoiceUploadTool`, `ContractUploadTool`, `BudgetUploadTool`.
+
+Executor tools: `.run(query, action, user_id[, context])` · 30s timeout · circuit breaker per tool, shared by all users: 3 consecutive outage errors (connection, timeout, Neo4j unavailable) → 60s cooldown; errors caused by a user's input never count. Most tools still catch their own errors and return a failed result, so the breaker rarely trips today.
 
 ---
 
@@ -384,7 +383,7 @@ uv run pytest backend/tests/integration/ -v
 uv run pytest backend/tests/workflows/  -v
 ```
 
-**Coverage**: 50+ tests across unit, integration, and workflow suites.
+**Tests**: 526 collected — 451 unit, 49 integration, 26 workflow. The integration suite needs live Neo4j, ChromaDB and LLM API keys.
 
 ---
 
