@@ -2,6 +2,7 @@
 FastAPI / Starlette middleware for correlation ID propagation and HTTP request logging.
 """
 
+import re
 import time
 import uuid
 from typing import Callable, Optional
@@ -9,6 +10,20 @@ from typing import Callable, Optional
 from .logger import VoronodeLogger, VoronodeLoggerInstance, correlation_id_var, log_context_var
 
 CORRELATION_ID_HEADER = "X-Correlation-ID"
+
+_VALID_CORRELATION_ID = re.compile(r"[A-Za-z0-9._:-]{1,64}")
+
+
+def accepted_correlation_id(header_value: Optional[str]) -> str:
+    """The caller's correlation ID if it is short and plain, else a new one.
+
+    The ID is written into every log line and echoed in responses and error
+    messages, so control characters, markup or very long values are
+    replaced rather than trusted.
+    """
+    if header_value and _VALID_CORRELATION_ID.fullmatch(header_value):
+        return header_value
+    return f"req-{uuid.uuid4()}"
 
 
 def get_correlation_id() -> Optional[str]:
@@ -52,8 +67,8 @@ try:
 
         async def dispatch(self, request: Request, call_next: Callable) -> Response:
             # Honour incoming correlation ID or mint a new one
-            correlation_id = request.headers.get(
-                CORRELATION_ID_HEADER, f"req-{uuid.uuid4()}"
+            correlation_id = accepted_correlation_id(
+                request.headers.get(CORRELATION_ID_HEADER)
             )
             correlation_id_var.set(correlation_id)
             log_context_var.set({})
