@@ -10,7 +10,7 @@ from datetime import datetime
 from backend.core.logging import get_logger
 from typing import Dict, Any, Optional
 
-from backend.services.workflow_manager import WorkflowManager
+from backend.services.workflow_manager import get_shared_workflow_manager
 
 logger = get_logger(__name__)
 
@@ -31,7 +31,7 @@ class WorkflowTool:
 
     def __init__(self):
         """Initialize the WorkflowTool."""
-        self.workflow_manager = WorkflowManager()
+        self.workflow_manager = get_shared_workflow_manager()
 
     def run(
         self,

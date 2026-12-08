@@ -1,5 +1,6 @@
 """High-level workflow execution and management service."""
 
+import threading
 import uuid
 import time
 from pathlib import Path
@@ -359,3 +360,20 @@ class WorkflowManager:
 
         # Apply limit
         return workflows[:limit]
+
+
+_shared_manager: Optional[WorkflowManager] = None
+_shared_manager_lock = threading.Lock()
+
+
+def get_shared_workflow_manager() -> WorkflowManager:
+    """The process-wide WorkflowManager, built on first use.
+
+    The workflows router and WorkflowTool share it, so the graph is compiled
+    and the checkpoint tables are set up once. A failed build is not cached.
+    """
+    global _shared_manager
+    with _shared_manager_lock:
+        if _shared_manager is None:
+            _shared_manager = WorkflowManager()
+        return _shared_manager

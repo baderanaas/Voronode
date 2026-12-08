@@ -135,10 +135,10 @@ def test_resume_restores_owner_on_legacy_state(mock_compile, mock_store_cls):
 @pytest.fixture
 def workflow_tool():
     """WorkflowTool with a mocked WorkflowManager."""
-    with patch("backend.agents.tools.workflow_tool.WorkflowManager") as manager_cls:
+    with patch("backend.agents.tools.workflow_tool.get_shared_workflow_manager") as get_manager:
         from backend.agents.tools.workflow_tool import WorkflowTool
 
-        yield WorkflowTool(), manager_cls.return_value
+        yield WorkflowTool(), get_manager.return_value
 
 
 def test_workflow_tool_requires_user_id(workflow_tool):

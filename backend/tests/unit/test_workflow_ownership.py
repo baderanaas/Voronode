@@ -159,11 +159,11 @@ def test_store_delete_is_scoped_to_owner(pool):
 
 
 def test_workflow_tool_hides_foreign_row_even_if_manager_returns_it():
-    with patch("backend.agents.tools.workflow_tool.WorkflowManager") as manager_cls:
+    with patch("backend.agents.tools.workflow_tool.get_shared_workflow_manager") as get_manager:
         from backend.agents.tools.workflow_tool import WorkflowTool
 
         tool = WorkflowTool()
-    manager_cls.return_value.get_workflow_status.return_value = {**ROW, "user_id": "user-b"}
+    get_manager.return_value.get_workflow_status.return_value = {**ROW, "user_id": "user-b"}
 
     result = tool.run(action="get_status|workflow_id=d1", user_id="user-a")
 

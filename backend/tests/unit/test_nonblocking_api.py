@@ -103,12 +103,13 @@ def test_concurrent_first_requests_build_one_workflow_manager():
     from concurrent.futures import ThreadPoolExecutor
 
     from backend.api.routers import workflows as workflows_router
+    from backend.services import workflow_manager
 
     def slow_manager():
         time.sleep(0.2)
         return MagicMock()
 
-    with patch.object(workflows_router, "_workflow_manager", None),          patch.object(workflows_router, "WorkflowManager", side_effect=slow_manager) as cls:
+    with patch.object(workflow_manager, "_shared_manager", None),          patch.object(workflow_manager, "WorkflowManager", side_effect=slow_manager) as cls:
         with ThreadPoolExecutor(max_workers=4) as pool:
             managers = list(pool.map(lambda _: workflows_router.get_workflow_manager(), range(4)))
 
